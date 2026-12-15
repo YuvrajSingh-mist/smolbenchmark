@@ -1,19 +1,24 @@
 #!/bin/bash
-# bench-non-reasoning.sh — Blog benchmark: tiny LLMs on Raspberry Pi 5
+# benchmark_all_cpu.sh — Blog benchmark: tiny LLMs on Raspberry Pi 5 (v2)
 #
 # Per model: ONE server launch → smoke → aiperf sweep.
 # Sweeps: prompt in {128,512,1024,2048} × gen in {64,128,256}
-# Key metric: output tok/J (output tokens per joule), from aiperf + PMIC power log.
+# Key metric: output tok/J (tok/s ÷ avg_power_W) from aiperf + per-combo PMIC log.
+#
+# Power (v2, same shape as Jetson bench-non-reasoning-models-v2.sh):
+#   each aiperf combo writes its own artifacts/.../genG/ctxC/power.log
+#   + combo_info.json — no run-wide tegrastats / timing-window fallback.
 #
 # Usage:
-#   bash bench-non-reasoning.sh                          # llamacpp only, all models
-#   bash bench-non-reasoning.sh --backend ollama         # ollama only
-#   bash bench-non-reasoning.sh --backend both           # llamacpp then ollama
-#   bash bench-non-reasoning.sh --reqs 5
-#   bash bench-non-reasoning.sh --only smollm2
-#   bash bench-non-reasoning.sh --skip-smoke
-#   bash bench-non-reasoning.sh --dry-run
-#   bash bench-non-reasoning.sh --resume DIR
+#   bash benchmark_all_cpu.sh                          # llamacpp only, all models
+#   bash benchmark_all_cpu.sh --backend ollama         # ollama only
+#   bash benchmark_all_cpu.sh --backend both           # llamacpp then ollama
+#   bash benchmark_all_cpu.sh --reqs 5
+#   bash benchmark_all_cpu.sh --only smollm2
+#   bash benchmark_all_cpu.sh --only-combo 256:2048
+#   bash benchmark_all_cpu.sh --skip-smoke
+#   bash benchmark_all_cpu.sh --dry-run
+#   bash benchmark_all_cpu.sh --resume DIR
 
 set -euo pipefail
 
@@ -95,6 +100,8 @@ if [ -z "${TMUX:-}" ]; then
     exit 0
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # ── Config ────────────────────────────────────────────────────────────────────
 BACKEND="llamacpp"    # llamacpp | ollama | both
 REQS=20
@@ -124,9 +131,8 @@ OLLAMA_PORT=11434
 # Do NOT export them globally — Ollama must not inherit them.
 
 GGUF_DIR="$HOME/gguf-models"
-TEGRA_PIDFILE="/tmp/blog_bench_tegrastats.pid"
+COMBO_POWER_PIDFILE="/tmp/blog_bench_combo_power.pid"
 SERVER_PIDFILE="/tmp/blog_bench_server.pid"
-REPORT_PY="/tmp/blog_report.py"
 
 # ── Model table: name|quant|gguf_path|tokenizer|ctx_size ─────────────────────
 declare -a MODELS=(
@@ -216,15 +222,43 @@ else
 fi
 
 
-TIMING_LOG="$BASE_ARTIFACT/model_timing.log"
+mkdir -p "$BASE_ARTIFACT"
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 banner() { echo ""; echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"; echo "  $*"; echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"; }
 log()    { echo "  [$(date +%H:%M:%S)] $*"; }
 
-stop_stats_logger() {
-    [ -f "$TEGRA_PIDFILE" ] && kill "$(cat "$TEGRA_PIDFILE")" 2>/dev/null || true
-    rm -f "$TEGRA_PIDFILE"
+# Per-combo PMIC logger (Jetson v2 shape): each aiperf run owns power.log in its
+# artifact dir. Resume-safe — done combos keep their power; re-runs overwrite.
+stop_combo_power() {
+    [ -f "$COMBO_POWER_PIDFILE" ] && kill "$(cat "$COMBO_POWER_PIDFILE")" 2>/dev/null || true
+    rm -f "$COMBO_POWER_PIDFILE"
+}
+
+start_combo_power() {
+    local artifact_dir="$1"
+    stop_combo_power
+    [ "$DRY_RUN" = 1 ] && return
+    : > "$artifact_dir/power.log"
+    (
+        while true; do
+            ts=$(date '+%m-%d-%Y %H:%M:%S')
+            pmic_mw=$(vcgencmd pmic_read_adc 2>/dev/null | awk '
+                /current/ { name=$1; sub(/_A$/,"",name); split($2,p,"="); curr[name]=p[2]+0 }
+                /volt/    { name=$1; sub(/_V$/,"",name); split($2,p,"="); volt[name]=p[2]+0 }
+                END {
+                    total=0
+                    for (r in curr) if (r in volt) total += curr[r]*volt[r]
+                    printf "%d", total * 1000
+                }' || echo 0)
+            temp_mc=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
+            temp_c=$(awk "BEGIN{printf \"%.1f\", $temp_mc/1000}")
+            printf '%s VDD_CPU_GPU_CV %smW cpu@%sC gpu@%sC tj@%sC\n' \
+                "$ts" "$pmic_mw" "$temp_c" "$temp_c" "$temp_c" >> "$artifact_dir/power.log"
+            sleep 0.5
+        done
+    ) &
+    echo $! > "$COMBO_POWER_PIDFILE"
 }
 
 kill_llamacpp() {
@@ -528,7 +562,7 @@ mkdir -p "$BASE_ARTIFACT"
 # ── Initial cleanup ───────────────────────────────────────────────────────────
 banner "Cleanup"
 pkill -f "llama-server.*$LLAMACPP_PORT" 2>/dev/null && log "killed llama-server" || true
-stop_stats_logger
+stop_combo_power
 rm -f "$SERVER_PIDFILE"
 
 # ── Pre-flight: download missing GGUFs ───────────────────────────────────────
@@ -575,29 +609,6 @@ source "$HOME/aiperf-env/bin/activate" 2>/dev/null || {
     echo "  ╚══════════════════════════════════════════════════════╝"
     echo ""
     exit 1
-}
-
-# PMIC stats logger runs per-combo (started just before each aiperf call)
-start_stats_logger() {
-    local outfile="$1"
-    stop_stats_logger
-    (while true; do
-        ts=$(date '+%m-%d-%Y %H:%M:%S')
-        pmic_mw=$(vcgencmd pmic_read_adc 2>/dev/null | awk '
-            /current/ { name=$1; sub(/_A$/,"",name); split($2,p,"="); curr[name]=p[2]+0 }
-            /volt/    { name=$1; sub(/_V$/,"",name); split($2,p,"="); volt[name]=p[2]+0 }
-            END {
-                total=0
-                for (r in curr) if (r in volt) total += curr[r]*volt[r]
-                printf "%d", total * 1000
-            }' || echo 0)
-        temp_mc=$(cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo 0)
-        temp_c=$(awk "BEGIN{printf \"%.1f\", $temp_mc/1000}")
-        printf '%s VDD_CPU_GPU_CV %smW cpu@%sC gpu@%sC tj@%sC\n' \
-            "$ts" "$pmic_mw" "$temp_c" "$temp_c" "$temp_c" >> "$outfile"
-        sleep 0.5
-    done) &
-    echo $! > "$TEGRA_PIDFILE"
 }
 
 declare -a SKIPPED_MODELS=() BENCH_MODELS=()
@@ -708,7 +719,6 @@ run_llamacpp() {
         fi
 
         BENCH_MODELS+=("llamacpp:$i")
-        echo "MODEL_START:llamacpp:${MODEL_NAME}:${MODEL_QUANT}:$(date +%s)" >> "$TIMING_LOG"
 
         local RUN_NUM=0
         local TOTAL_RUNS=$(( ${#GEN_LENGTHS[@]} * ${#PROMPT_LENGTHS[@]} ))
@@ -725,9 +735,13 @@ run_llamacpp() {
                 if ! ensure_llamacpp_alive "$MODEL_PATH" "$MODEL_CTX_SIZE" "$SERVER_LOG"; then
                     log "  [ABORT] Cannot recover server"
                     SKIPPED_MODELS+=("llamacpp:$MODEL_NAME (server unrecoverable at gen=$GEN ctx=$CTX)")
+                    stop_combo_power
                     break 2
                 fi
-                [ "$DRY_RUN" = 0 ] && start_stats_logger "$ARTIFACT_DIR/power.log"
+                # Quant lives here so report.py does not need a global timing log
+                printf '{"model":"%s","quant":"%s","backend":"llamacpp","gen":%d,"ctx":%d}\n' \
+                    "$MODEL_NAME" "$MODEL_QUANT" "$GEN" "$CTX" > "$ARTIFACT_DIR/combo_info.json"
+                start_combo_power "$ARTIFACT_DIR"
                 aiperf profile \
                     --model                         "$MODEL_NAME" \
                     --streaming \
@@ -744,12 +758,11 @@ run_llamacpp() {
                     --request-timeout-seconds       "$REQUEST_TIMEOUT" \
                     --artifact-dir                  "$ARTIFACT_DIR" \
                     || log "  aiperf failed (ctx=$CTX gen=$GEN)"
-                [ "$DRY_RUN" = 0 ] && stop_stats_logger
+                stop_combo_power
                 [ "$RUN_NUM" -lt "$TOTAL_RUNS" ] && { log "  Cooldown ${COOLDOWN_COMBO}s..."; sleep "$COOLDOWN_COMBO"; }
             done
         done
 
-        echo "MODEL_END:llamacpp:${MODEL_NAME}:${MODEL_QUANT}:$(date +%s)" >> "$TIMING_LOG"
         kill_llamacpp
         log "Cooling ${COOLDOWN_MODEL}s..."
         sleep "$COOLDOWN_MODEL"
@@ -867,7 +880,6 @@ run_ollama() {
         fi
 
         BENCH_MODELS+=("ollama:$i")
-        echo "MODEL_START:ollama:${MODEL_NAME}:${MODEL_QUANT}:$(date +%s)" >> "$TIMING_LOG"
 
         local RUN_NUM=0
         local TOTAL_RUNS=$(( ${#GEN_LENGTHS[@]} * ${#PROMPT_LENGTHS[@]} ))
@@ -889,10 +901,13 @@ run_ollama() {
                 if [ "$code" != "200" ]; then
                     log "  [!] Ollama not responding — aborting"
                     SKIPPED_MODELS+=("ollama:$MODEL_NAME (ollama died at gen=$GEN ctx=$CTX)")
+                    stop_combo_power
                     break 2
                 fi
 
-                [ "$DRY_RUN" = 0 ] && start_stats_logger "$ARTIFACT_DIR/power.log"
+                printf '{"model":"%s","quant":"%s","backend":"ollama","gen":%d,"ctx":%d}\n' \
+                    "$MODEL_NAME" "$MODEL_QUANT" "$GEN" "$CTX" > "$ARTIFACT_DIR/combo_info.json"
+                start_combo_power "$ARTIFACT_DIR"
                 aiperf profile \
                     --model                         "$model_tag" \
                     --streaming \
@@ -910,12 +925,11 @@ run_ollama() {
                     --request-timeout-seconds       "$REQUEST_TIMEOUT" \
                     --artifact-dir                  "$ARTIFACT_DIR" \
                     || log "  aiperf failed (ctx=$CTX gen=$GEN)"
-                [ "$DRY_RUN" = 0 ] && stop_stats_logger
+                stop_combo_power
                 [ "$RUN_NUM" -lt "$TOTAL_RUNS" ] && { log "  Cooldown ${COOLDOWN_COMBO}s..."; sleep "$COOLDOWN_COMBO"; }
             done
         done
 
-        echo "MODEL_END:ollama:${MODEL_NAME}:${MODEL_QUANT}:$(date +%s)" >> "$TIMING_LOG"
         log "Unloading $model_tag from CPU memory..."
         # OLLAMA_KEEP_ALIVE=0 ensures model is immediately evicted from CPU memory
         curl -s "http://localhost:$OLLAMA_PORT/api/generate" \
@@ -948,7 +962,7 @@ case "$BACKEND" in
 esac
 
 deactivate 2>/dev/null || true
-[ "$DRY_RUN" = 0 ] && stop_stats_logger
+stop_combo_power  # safety: no combo logger left running
 
 [ "$DRY_RUN" = 1 ] && banner "Dry run complete" && exit 0
 if [ "${#BENCH_MODELS[@]}" = 0 ]; then
@@ -969,278 +983,17 @@ fi
 # ── Generate report.md ────────────────────────────────────────────────────────
 banner "Generating report.md"
 
-cat > "$REPORT_PY" << 'PYEOF'
-import re, sys, json, os, glob
-from datetime import datetime
-
-base_dir   = sys.argv[1]
-tegra_log  = sys.argv[2]
-timing_log = sys.argv[3]
-skipped_arg = sys.argv[4] if len(sys.argv) > 4 else ""
-report_path = os.path.join(base_dir, "report.md")
-
-skipped = [s for s in skipped_arg.split("||") if s] if skipped_arg else []
-
-# ── PMIC power-log helpers ────────────────────────────────────────────────────
-def _parse_tegrastats_lines(lines):
-    pwr, cpu_t, gpu_t, tj_t = [], [], [], []
-    for line in lines:
-        pw_m  = re.search(r'VDD_CPU_GPU_CV (\d+)mW', line)
-        cpu_m = re.search(r'cpu@([\d.]+)C', line)
-        gpu_m = re.search(r'gpu@([\d.]+)C', line)
-        tj_m  = re.search(r'tj@([\d.]+)C',  line)
-        if pw_m:
-            pwr.append(int(pw_m.group(1)) / 1000.0)
-            if cpu_m: cpu_t.append(float(cpu_m.group(1)))
-            if gpu_m: gpu_t.append(float(gpu_m.group(1)))
-            if tj_m:  tj_t.append(float(tj_m.group(1)))
-    if not pwr:
-        return None, None, None, None
-    return (
-        sum(pwr) / len(pwr),
-        sum(cpu_t) / len(cpu_t) if cpu_t else None,
-        sum(gpu_t) / len(gpu_t) if gpu_t else None,
-        max(tj_t) if tj_t else None,
-    )
-
-def read_tegrastats(path):
-    try:
-        return _parse_tegrastats_lines(open(path))
-    except FileNotFoundError:
-        return None, None, None, None
-
-# ── Global power-log fallback (for old artifact dirs without per-combo files) ──
-global_samples = []  # (timestamp, pw, cpu, gpu, tj)
-try:
-    for line in open(tegra_log):
-        ts_m = re.match(r'(\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2})', line)
-        if not ts_m: continue
-        try: ts = datetime.strptime(ts_m.group(1), "%m-%d-%Y %H:%M:%S").timestamp()
-        except: continue
-        pw_m  = re.search(r'VDD_CPU_GPU_CV (\d+)mW', line)
-        cpu_m = re.search(r'cpu@([\d.]+)C', line)
-        gpu_m = re.search(r'gpu@([\d.]+)C', line)
-        tj_m  = re.search(r'tj@([\d.]+)C',  line)
-        if pw_m:
-            global_samples.append((ts, int(pw_m.group(1))/1000.0,
-                float(cpu_m.group(1)) if cpu_m else None,
-                float(gpu_m.group(1)) if gpu_m else None,
-                float(tj_m.group(1))  if tj_m  else None))
-except FileNotFoundError:
-    pass
-
-def power_in_window(t0, t1):
-    w = [s for s in global_samples if t0 <= s[0] <= t1]
-    if not w: return None, None, None, None
-    cpu_t = [s[2] for s in w if s[2] is not None]
-    gpu_t = [s[3] for s in w if s[3] is not None]
-    tj_t  = [s[4] for s in w if s[4] is not None]
-    return (sum(s[1] for s in w) / len(w),
-            sum(cpu_t)/len(cpu_t) if cpu_t else None,
-            sum(gpu_t)/len(gpu_t) if gpu_t else None,
-            max(tj_t)             if tj_t  else None)
-
-# ── Parse timing log — quant + fallback windows ────────────────────────────────
-# FORMAT: MODEL_START:backend:name:quant:ts
-model_quants  = {}
-model_windows = {}
-try:
-    for line in open(timing_log):
-        line = line.strip()
-        if line.startswith("MODEL_START:"):
-            parts = line.split(":", 4)
-            if len(parts) == 5:
-                _, backend, name, quant, ts = parts
-                key = f"{backend}:{name}"
-                model_quants[key] = quant
-                model_windows.setdefault(key, {})["start"] = float(ts)
-        elif line.startswith("MODEL_END:"):
-            parts = line.split(":", 4)
-            if len(parts) == 5:
-                _, backend, name, _, ts = parts
-                model_windows.setdefault(f"{backend}:{name}", {})["end"] = float(ts)
-except FileNotFoundError:
-    pass
-
-# ── Discover result files ─────────────────────────────────────────────────────
-# Artifact structure: <base>/<backend>/<model>/gen<G>/ctx<C>/profile_export_aiperf.json
-# Power: per-combo power.log preferred; falls back to global power.log+window for old runs
-# for old artifact dirs that predate per-combo logging.
-model_thermal = {}  # key -> {"power": [], "cpu": [], "gpu": [], "tj": []}
-results = []
-for json_path in sorted(glob.glob(f"{base_dir}/**/profile_export_aiperf.json", recursive=True)):
-    rel   = os.path.relpath(json_path, base_dir)
-    parts = rel.split(os.sep)
-    if len(parts) < 5: continue
-    backend    = parts[0]  # llamacpp or ollama
-    model_name = parts[1]
-    gen = int(re.sub(r'\D', '', parts[2]))
-    ctx = int(re.sub(r'\D', '', parts[3]))
-    try: d = json.load(open(json_path))
-    except: continue
-    def g(key, stat="avg"): return (d.get(key, {}) or {}).get(stat)
-    combo_tegra = os.path.join(os.path.dirname(json_path), "power.log")
-    avg_pw, avg_cpu, avg_gpu, peak_tj = read_tegrastats(combo_tegra)
-    win_key = f"{backend}:{model_name}"
-    if avg_pw is None and global_samples:
-        win = model_windows.get(win_key, {})
-        avg_pw, avg_cpu, avg_gpu, peak_tj = power_in_window(win.get("start", 0), win.get("end", 9e18))
-    mt = model_thermal.setdefault(win_key, {"power": [], "cpu": [], "gpu": [], "tj": []})
-    if avg_pw  is not None: mt["power"].append(avg_pw)
-    if avg_cpu is not None: mt["cpu"].append(avg_cpu)
-    if avg_gpu is not None: mt["gpu"].append(avg_gpu)
-    if peak_tj is not None: mt["tj"].append(peak_tj)
-    tps = g("output_token_throughput_per_user")
-    tok_j = (tps / avg_pw) if (tps and avg_pw) else None
-    results.append({
-        "backend": backend, "model": model_name,
-        "quant": model_quants.get(win_key, "?"),
-        "prompt": ctx, "gen": gen,
-        "isl": g("input_sequence_length"), "osl": g("output_sequence_length"),
-        "osl_mis": g("osl_mismatch_diff_pct"),
-        "ttft_avg": g("time_to_first_token"), "ttft_p50": g("time_to_first_token","p50"),
-        "ttft_p90": g("time_to_first_token","p90"), "ttft_p99": g("time_to_first_token","p99"),
-        "t2t_avg":  g("time_to_second_token"),"t2t_p50":  g("time_to_second_token","p50"),
-        "t2t_p90":  g("time_to_second_token","p90"),"t2t_p99": g("time_to_second_token","p99"),
-        "itl_avg":  g("inter_token_latency"), "itl_p50": g("inter_token_latency","p50"),
-        "itl_p90":  g("inter_token_latency","p90"), "itl_p99": g("inter_token_latency","p99"),
-        "tps": tps, "req_s": g("request_throughput"),
-        "e2e_avg": g("e2e_output_token_throughput"),
-        "e2e_p50": g("e2e_output_token_throughput","p50"),
-        "e2e_p90": g("e2e_output_token_throughput","p90"),
-        "e2e_p99": g("e2e_output_token_throughput","p99"),
-        "rl_avg":  g("request_latency"),    "rl_p50":  g("request_latency","p50"),
-        "rl_p90":  g("request_latency","p90"), "rl_p99": g("request_latency","p99"),
-        "pre_avg": g("prefill_throughput_per_user"),
-        "pre_p50": g("prefill_throughput_per_user","p50"),
-        "pre_p90": g("prefill_throughput_per_user","p90"),
-        "pre_p99": g("prefill_throughput_per_user","p99"),
-        "power_w": avg_pw, "avg_cpu_c": avg_cpu, "avg_gpu_c": avg_gpu,
-        "peak_tj_c": peak_tj, "tok_j": tok_j,
-    })
-results.sort(key=lambda r: (r["backend"], r["model"], r["gen"], r["prompt"]))
-
-thermal = {}
-all_model_keys = set(model_thermal.keys()) | set(model_windows.keys())
-for key in all_model_keys:
-    mt = model_thermal.get(key, {"power": [], "cpu": [], "gpu": [], "tj": []})
-    avg_pw  = sum(mt["power"]) / len(mt["power"]) if mt["power"] else None
-    avg_cpu = sum(mt["cpu"])   / len(mt["cpu"])   if mt["cpu"]   else None
-    avg_gpu = sum(mt["gpu"])   / len(mt["gpu"])   if mt["gpu"]   else None
-    peak_tj = max(mt["tj"])                        if mt["tj"]    else None
-    if avg_pw is None and global_samples:
-        win = model_windows.get(key, {})
-        avg_pw, avg_cpu, avg_gpu, peak_tj = power_in_window(win.get("start", 0), win.get("end", 9e18))
-    thermal[key] = {"avg_pw": avg_pw, "avg_cpu": avg_cpu, "avg_gpu": avg_gpu,
-                    "peak_tj": peak_tj, "throttled": peak_tj is not None and peak_tj > 85}
-
-best_tokj = {}
-for r in results:
-    k = f"{r['backend']}:{r['model']}"
-    if r["tok_j"] is not None:
-        if k not in best_tokj or r["tok_j"] > best_tokj[k]["tok_j"]: best_tokj[k] = r
-
-lines = []
-def L(s=""): lines.append(s)
-def fmt(v, fs, fb="—"): return format(v, fs) if v is not None else fb
-
-L("# Tiny LLM Benchmark — Raspberry Pi 5")
-L()
-L(f"**Date:** {datetime.now().strftime('%Y-%m-%d %H:%M')}  ")
-L(f"**Backends:** {', '.join(sorted(set(r['backend'] for r in results)))}  ")
-L(f"**Sweep:** prompt ∈ {{128,512,1024,2048}} tok × gen ∈ {{64,128,256}} tok  ")
-L(f"**Artifacts:** `{base_dir}`")
-L()
-
-if skipped:
-    L("## Skipped / Failed Models")
-    for s in skipped: L(f"- {s}")
-    L()
-
-backends_present = sorted(set(r["backend"] for r in results))
-for backend in backends_present:
-    backend_results = [r for r in results if r["backend"] == backend]
-    L(f"## Full Results — {backend}")
-    L()
-    L("> Power = VDD\\_CPU\\_GPU\\_CV avg over aiperf window.")
-    L()
-    H = ("| Model | Quant | ISL | OSL | OSL mis% "
-         "| TTFT avg | p50 | p90 | p99 "
-         "| T2T avg | p50 | p90 | p99 "
-         "| ITL avg | p50 | p90 | p99 "
-         "| Tok/s | Req/s "
-         "| E2E avg | p50 | p90 | p99 "
-         "| RL avg | p50 | p90 | p99 "
-         "| Prefill avg | p50 | p90 | p99 "
-         "| Power (W) | **Tok/J** |")
-    S = ("|-------|:-----:|---:|---:|---:"
-         "|---:|---:|---:|---:"
-         "|---:|---:|---:|---:"
-         "|---:|---:|---:|---:"
-         "|---:|---:"
-         "|---:|---:|---:|---:"
-         "|---:|---:|---:|---:"
-         "|---:|---:|---:|---:"
-         "|---:|---:|")
-    L(H); L(S)
-    for r in backend_results:
-        L(f"| {r['model']} | {r['quant']} "
-          f"| {fmt(r['isl'],'.0f')} | {fmt(r['osl'],'.1f')} | {fmt(r['osl_mis'],'.2f')} "
-          f"| {fmt(r['ttft_avg'],'.1f')} | {fmt(r['ttft_p50'],'.1f')} | {fmt(r['ttft_p90'],'.1f')} | {fmt(r['ttft_p99'],'.1f')} "
-          f"| {fmt(r['t2t_avg'],'.2f')} | {fmt(r['t2t_p50'],'.2f')} | {fmt(r['t2t_p90'],'.2f')} | {fmt(r['t2t_p99'],'.2f')} "
-          f"| {fmt(r['itl_avg'],'.2f')} | {fmt(r['itl_p50'],'.2f')} | {fmt(r['itl_p90'],'.2f')} | {fmt(r['itl_p99'],'.2f')} "
-          f"| {fmt(r['tps'],'.2f')} | {fmt(r['req_s'],'.3f')} "
-          f"| {fmt(r['e2e_avg'],'.2f')} | {fmt(r['e2e_p50'],'.2f')} | {fmt(r['e2e_p90'],'.2f')} | {fmt(r['e2e_p99'],'.2f')} "
-          f"| {fmt(r['rl_avg'],'.1f')} | {fmt(r['rl_p50'],'.1f')} | {fmt(r['rl_p90'],'.1f')} | {fmt(r['rl_p99'],'.1f')} "
-          f"| {fmt(r['pre_avg'],'.1f')} | {fmt(r['pre_p50'],'.1f')} | {fmt(r['pre_p90'],'.1f')} | {fmt(r['pre_p99'],'.1f')} "
-          f"| {fmt(r['power_w'],'.2f')} | **{fmt(r['tok_j'],'.3f')}** |")
-    L()
-
-L("## Best Output Tok/J per Model")
-L()
-L("| Backend | Model | Quant | Best Tok/J | ISL | OSL | Tok/s | Power (W) |")
-L("|---------|-------|:-----:|----------:|---:|---:|---:|---:|")
-for key in sorted(best_tokj.keys()):
-    b = best_tokj[key]
-    L(f"| {b['backend']} | {b['model']} | {b['quant']} | **{fmt(b['tok_j'],'.3f')}** "
-      f"| {fmt(b['isl'],'.0f')} | {fmt(b['osl'],'.1f')} "
-      f"| {fmt(b['tps'],'.2f')} | {fmt(b['power_w'],'.2f')} |")
-
-L()
-L("## Thermal Summary")
-L()
-L("| Backend | Model | Avg Power (W) | Avg CPU (°C) | Avg GPU (°C) | Peak TJ (°C) | Throttled |")
-L("|---------|-------|---:|---:|---:|---:|:---:|")
-for key in sorted(thermal.keys()):
-    t = thermal[key]
-    backend, name = key.split(":", 1)
-    L(f"| {backend} | {name} | {fmt(t['avg_pw'],'.2f')} | {fmt(t['avg_cpu'],'.1f')} "
-      f"| {fmt(t['avg_gpu'],'.1f')} | {fmt(t['peak_tj'],'.1f')} "
-      f"| {'YES ⚠' if t['throttled'] else 'No'} |")
-
-L()
-L("---")
-L(f"*Generated by `bench-non-reasoning.sh` on {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*")
-L(f"*{len(results)} rows  |  {len(set(r['backend'] for r in results))} backends  |  {len(set(r['model'] for r in results))} models*")
-
-with open(report_path, "w") as f:
-    f.write("\n".join(lines) + "\n")
-
-print(f"\n  Report → {report_path}")
-print(f"  {len(results)} rows across {len(backends_present)} backend(s)")
-PYEOF
-
 SKIPPED_STR=""
 for s in "${SKIPPED_MODELS[@]}"; do SKIPPED_STR="${SKIPPED_STR}${s}||"; done
 
-python3 "$REPORT_PY" "$BASE_ARTIFACT" "$TEGRA_LOG" "$TIMING_LOG" "$SKIPPED_STR"
+python3 "$SCRIPT_DIR/generate_report.py" "$BASE_ARTIFACT" "$SKIPPED_STR"
 
 banner "Done"
 echo "  Artifacts : $BASE_ARTIFACT"
 echo "  Report    : $BASE_ARTIFACT/report.md"
 echo ""
 echo "  Run again with Ollama:"
-echo "    bash bench-non-reasoning.sh --backend ollama --resume $BASE_ARTIFACT"
+echo "    bash benchmark_all_cpu.sh --backend ollama --resume $BASE_ARTIFACT"
 echo ""
 echo "  Dashboard (optional):"
 echo "    source ~/venv/bin/activate"
