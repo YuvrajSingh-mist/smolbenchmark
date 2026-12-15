@@ -40,6 +40,11 @@ smolbenchmark/
 │   ├── benchmark_all_cpu.sh
 │   └── artifacts/
 │
+├── benchmark-rtx4050-laptop/                # NVIDIA RTX 4050 Laptop 6GB (Ada SM_89)
+│   └── single-node/                         # llama.cpp CUDA + aiperf sweep
+│       ├── README.md
+│       └── benchmark.sh
+│
 └── benchmark-mobile/
     └── Android/                             # OnePlus 10R (Dimensity 8100-Max) via ADB
         ├── README.md
