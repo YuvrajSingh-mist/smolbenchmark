@@ -26,7 +26,7 @@ Mid/long-context grid (no 128–2k prompt points). Synthetic fixed-length prompt
 - **Context window:** `40960` tokens (`-c` / Ollama `num_ctx`) — room for max prompt 30720 + max gen 1024 plus chat-template headroom. Max prompt is **30720** (not 32768) so template overhead and generation still fit.
 - **Canonical cell:** `ctx=30720`, `gen=1024` — longest prompt and longest generation in this sweep (headline “best” comparisons on the leaderboard often pin here).
 - **Per-model caps:** if a model’s native `n_ctx` is smaller than the prompt length, that cell is **skipped** (logged, sweep continues). A few entries override `ctx_size` in `benchmark.sh` (e.g. SmallThinker caps below 40960).
-- **Suite size (`--suite gpu`):** 14 models — 6 non-reasoning, 4 MoE, 4 Ternary-Bonsai (incl. 27B @ `-ngl 32`) → **168 cells** per backend when every combo runs. **`--suite hybrid`** is **MoE only** (2 models, partial `-ngl` for GPU+RAM offload) → **24 cells** per GGUF backend, **12** for ExLlama (LFM2.5-8B-A1B only).
+- **Suite size (`--suite gpu`):** 13 models — 6 non-reasoning, 4 MoE, 3 Ternary-Bonsai → **156 cells** per backend when every combo runs. **`--suite hybrid`** is **MoE only** (2 models, partial `-ngl` for GPU+RAM offload) → **24 cells** per GGUF backend, **12** for ExLlama (LFM2.5-8B-A1B only).
 - **`--backend all` (default):** runs **llama.cpp → Ollama → ExLlamaV3** on the selected suite(s), with cooldown between combos/models/backends. ExLlama only runs models with a mapped **EXL3-4bpw** pack; others are skipped for that backend only.
 - **Flow per model:** start server → **smoke** one short generation (unless `--skip-smoke`) → aiperf each `gen<G>/ctx<P>` folder → kill server. Failed cells are logged and skipped; re-run **`--resume <artifact-dir>`** with the same `--backend` / `--suite` flags to fill gaps (`profile_export_aiperf.json` present = done).
 - **Filters:** `--only <substring>` limits models; `--dry-run` prints the planned matrix without servers.
@@ -144,33 +144,52 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 
 **ternary:** Ternary-Bonsai-2-9B / 2-4B / 2-2B (`Q2_0`)
 
-### `--suite hybrid` (partial `-ngl`; llama.cpp / Ollama)
+### `--suite hybrid` (MoE only · partial `-ngl`)
 
-**ternary:** Ternary-Bonsai-2.5-27B (`-ngl 32`)  
+Large MoE GGUFs that do not fit at `-ngl 99` on 6 GB VRAM; remainder runs on **CPU + system RAM** (llama.cpp layer split).
 
-**moe:** Mellum2.1-12B-A2.5B (`-ngl 16`), LFM2.5-8B-A1B (`-ngl 22`)
+| Model | `-ngl` / Ollama `num_gpu` | Notes |
+|--------|---------------------------|--------|
+| LFM2.5-8B-A1B | **22** | Liquid MoE |
+| Mellum2.1-12B-A2.5B-Thinking | **16** | JetBrains MoE (thinking weights; decode sweep uses greedy temp 0 like other rows) |
 
-ExLlama still attempts hybrid-suite models when an EXL3 pack exists (GPU-resident; may OOM on 6 GB).
+**Where `-ngl` came from:** pinned during **manual load smoke** on this machine (6 GB VRAM, ~8 GB free RAM, `-c 40960`) so servers start without OOM — **not** an official Liquid/JetBrains/Ollama “optimized” profile. Community practice for llama.cpp MoE on consumer GPUs is the same knob: raise `-ngl` until VRAM is full, accept CPU/RAM for the rest ([ggml `--gpu-layers` / `-ngl`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), Ollama [`num_gpu`](https://github.com/ollama/ollama/blob/main/docs/modelfile.md)). There is no widely published “use exactly 22 for LFM2.5-8B on 4050” recipe; treat these as **harness constants** unless you re-smoke and pass `--ngl N`.
+
+**Per-backend flags (hybrid MoE — applied by `benchmark.sh`, not hand-tuned):**
+
+| | llama.cpp | Ollama | ExLlamaV3 / Tabby |
+|--|-----------|--------|-------------------|
+| GPU split | `-ngl <table>` | Modelfile `PARAMETER num_gpu <same>` | **No split** — whole EXL3 pack on GPU (may OOM; Mellum has no pack) |
+| Context | `-c 40960` | `num_ctx 40960` | `max_seq_len` / `cache_size` 40960 |
+| Decode fairness | `-fa 1 --temp 0 --ignore-eos --no-cache-prompt --cache-ram 0 --parallel 1` | `OLLAMA_FLASH_ATTENTION=1`, temp 0, `--ignore-eos` wrapper on vendored `llama-server` | `temperature.override: 0`, `max_batch_size: 1` |
+| Thinking off (LFM) | `--chat-template-kwargs '{"enable_thinking":false}'` | (no `think` param on v0.40.22) | n/a |
+
+ExLlama: only **LFM2.5-8B-A1B** has a mapped EXL3 pack; Mellum skipped.
 
 ## Usage
 ```bash
-# Validate plan without starting servers
-bash benchmark.sh --dry-run
-bash benchmark.sh --backend all --suite gpu --dry-run
+cd benchmark-rtx4050-laptop/single-node
 
-# llama.cpp only, pure GPU suite
-bash benchmark.sh --backend llamacpp --suite gpu
+# Plan only
+bash benchmark.sh --dry-run --suite hybrid
 
-# Ollama only (same GGUFs)
-bash benchmark.sh --backend ollama --suite gpu --skip-build
+# Hybrid MoE — one backend at a time (recommended on 6 GB; script handles DL, smoke, aiperf)
+bash benchmark.sh --backend llamacpp --suite hybrid --skip-build
+bash benchmark.sh --backend ollama     --suite hybrid --skip-build
+bash benchmark.sh --backend exllamav3  --suite hybrid --skip-build
 
-# ExLlamaV3 / TabbyAPI only
-bash benchmark.sh --backend exllamav3 --suite gpu --skip-build
+# All three backends sequentially (default); long run + cooldowns between backends
+bash benchmark.sh --suite hybrid --skip-build
 
-# Full comparison (default backend=all)
-bash benchmark.sh --suite gpu
+# Resume same artifact dir after gap / reboot
+bash benchmark.sh --suite hybrid --skip-build --resume artifacts/rtx4050-hybrid-YYYYMMDD-HHMM
 
-# Filter / resume
-bash benchmark.sh --only qwen3.5 --backend llamacpp
-bash benchmark.sh --resume artifacts/rtx4050-gpu-YYYYMMDD-HHMM
+# Re-smoke one model or try a different -ngl (applies to every model in that invocation)
+bash benchmark.sh --backend llamacpp --suite hybrid --only lfm2.5-8b --ngl 24 --skip-build --resume artifacts/rtx4050-hybrid-YYYYMMDD-HHMM
+
+# GPU suite (unchanged)
+bash benchmark.sh --backend llamacpp --suite gpu --skip-build
+bash benchmark.sh --only qwen3.5 --backend llamacpp --resume artifacts/rtx4050-gpu-YYYYMMDD-HHMM
 ```
+
+Auto-starts **tmux** session `rtx4050-bench` unless you are already inside tmux or use `--dry-run`.

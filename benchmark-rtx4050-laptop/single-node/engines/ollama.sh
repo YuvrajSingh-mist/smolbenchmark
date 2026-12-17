@@ -159,7 +159,7 @@ ensure_ollama_running() {
 }
 
 make_ollama_modelfile() {
-    local gguf_path="$1" tmpl_type="$2" ctx_size="$3" model_name="$4"
+    local gguf_path="$1" tmpl_type="$2" ctx_size="$3" model_name="$4" ngl="${5:-99}"
 
     # Shared with llama.cpp / Tabby: same ctx window, greedy decoding (temp 0).
     # num_keep -1 keeps the full prompt (no aggressive truncation).
@@ -170,6 +170,10 @@ make_ollama_modelfile() {
     # stop — string stops still truncate before max_tokens even with ignore-eos.
     printf 'FROM %s\nPARAMETER num_ctx %s\nPARAMETER num_keep -1\nPARAMETER temperature 0\nPARAMETER top_p 1\nPARAMETER top_k 0\n' \
         "$gguf_path" "$ctx_size"
+    # Mirror llama.cpp -ngl (layer offload). Ollama calls this num_gpu (layer count on GPU).
+    if [ "$ngl" -lt 99 ] 2>/dev/null; then
+        printf 'PARAMETER num_gpu %s\n' "$ngl"
+    fi
 
     # NOTE: Ollama v0.40.22 (our pin) rejects `PARAMETER think` ("unknown parameter").
     # Thinking-off for qwen/gemma/etc. is handled on the llama.cpp side via
@@ -214,7 +218,7 @@ TMPL
 }
 
 import_ollama_model() {
-    local model_name="$1" gguf_path="$2" ctx_size="$3"
+    local model_name="$1" gguf_path="$2" ctx_size="$3" ngl="${4:-99}"
     local import_tag="local-${model_name}"
     local tmpl_type
     tmpl_type=$(ollama_template_type "$model_name")
@@ -226,7 +230,7 @@ import_ollama_model() {
 
     log "  Importing GGUF as $import_tag (template=$tmpl_type)…" >&2
     local tmp_modelfile="/tmp/ollama_modelfile_${model_name}"
-    make_ollama_modelfile "$gguf_path" "$tmpl_type" "$ctx_size" "$model_name" > "$tmp_modelfile"
+    make_ollama_modelfile "$gguf_path" "$tmpl_type" "$ctx_size" "$model_name" "$ngl" > "$tmp_modelfile"
     local err
     if err=$(ollama create "$import_tag" -f "$tmp_modelfile" 2>&1); then
         log "  [OK] Imported as $import_tag" >&2

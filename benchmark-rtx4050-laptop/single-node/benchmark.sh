@@ -148,10 +148,10 @@ declare -a MODELS=(
     "ternary-bonsai-2-9b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-9B-Q2_0.gguf|Qwen/Qwen3.5-9B|40960"
     "ternary-bonsai-2-4b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-4B-Q2_0.gguf|Qwen/Qwen3.5-4B|40960"
     "ternary-bonsai-2-2b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-2B-Q2_0.gguf|Qwen/Qwen3.5-2B|40960"
-    # 27B ternary: partial -ngl on GPU suite (does not fit 6 GB @ -ngl 99); not hybrid MoE.
-    "ternary-bonsai-2.5-27b|gpu|ternary|$TERNARY_QUANT|32|$GGUF_DIR/Ternary-Bonsai-2.5-27B-Q2_0.gguf|Qwen/Qwen3.8-27B|40960"
 
     # ── moe — hybrid (partial -ngl) — all Q4_K_M ──────────────────────────────
+    # -ngl values: manual VRAM/RSS smoke on this laptop (6 GB VRAM + ~8 GB free RAM);
+    # not vendor-tuned. Override sweep-wide with: bash benchmark.sh --ngl N ...
     "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|22|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|40960"
     "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|16|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|40960"
 )
@@ -170,7 +170,6 @@ declare -A GGUF_SOURCES=(
     ["granite-4.0-h-tiny-Q4_K_M.gguf"]="unsloth/granite-4.0-h-tiny-GGUF granite-4.0-h-tiny-Q4_K_M.gguf"
     ["LFM2.5-8B-A1B-Q4_K_M.gguf"]="LiquidAI/LFM2.5-8B-A1B-GGUF LFM2.5-8B-A1B-Q4_K_M.gguf"
     ["Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"]="JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"
-    ["Ternary-Bonsai-2.5-27B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2.5-27B-GGUF Ternary-Bonsai-2.5-27B-Q2_0.gguf"
     ["Ternary-Bonsai-2-9B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf"
     ["Ternary-Bonsai-2-4B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-4B-gguf Ternary-Bonsai-2-4B-Q2_0.gguf"
     ["Ternary-Bonsai-2-2B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-2B-gguf Ternary-Bonsai-2-2B-Q2_0.gguf"
@@ -555,7 +554,7 @@ for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
                     SKIPPED_MODELS+=("$BACKEND:$MODEL_NAME (ollama down)")
                     continue
                 }
-                if ! MODEL_TAG=$(import_ollama_model "$MODEL_NAME" "$MODEL_PATH" "$MODEL_CTX_SIZE"); then
+                if ! MODEL_TAG=$(import_ollama_model "$MODEL_NAME" "$MODEL_PATH" "$MODEL_CTX_SIZE" "$MODEL_NGL"); then
                     SKIPPED_MODELS+=("$BACKEND:$MODEL_NAME (ollama create failed)")
                     continue
                 fi
