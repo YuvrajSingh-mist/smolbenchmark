@@ -184,20 +184,6 @@ Results are written to `artifacts/blog-all-YYYYMMDD-HHMM/`.
 
 ## Power measurement
 
-Power is sampled from the Pi 5 PMIC via `vcgencmd pmic_read_adc` every 500 ms. The value logged is the sum of `current × voltage` across all 12 measurable rails (dominated by `VDD_CORE`). The 5 V input rail (`EXT5V`) has no current sensor, so this is the **output-side rail sum** — it undercounts true board power by roughly the switching-regulator losses (~10–15%). All runs use the same formula, so relative tok/J comparisons between models are valid; treat absolute watt values as approximate.
-
-### Per-combo logging (v2 — same shape as Jetson non-reasoning v2)
-
-The PMIC logger runs **per aiperf combo** (one `ctx × gen` pair), writing:
-
-```
-artifacts/.../llamacpp/<model>/gen<G>/ctx<C>/power.log
-artifacts/.../llamacpp/<model>/gen<G>/ctx<C>/combo_info.json
-```
-
-This means:
-- Each combo owns its own power file — no global timing correlation needed.
-- If a run crashes mid-sweep, completed combos keep their power data intact.
-- `--resume` re-runs only the missing combos and overwrites only those combos' power files.
-
-`generate_report.py` reads **only** per-combo `power.log` (or a same-dir legacy `tegrastats.log`). It does **not** fall back to a run-wide log + `model_timing.log` windows. Pre-v2 artifact dirs (e.g. llama.cpp `blog-all-20260608-0153` with only a global `tegrastats.log`) need a **re-run / resume under the current script** to get valid tok/J.
+- **Sample:** `vcgencmd pmic_read_adc` every 500 ms → per-combo `power.log` under `gen<G>/ctx<C>/`.
+- **Watts:** sum of PMIC rail `I×V` (no `EXT5V` current → approximate; fine for relative tok/J).
+- **tok/J:** `tok/s ÷ avg_power_W` over the full cell (not decode-only; do not compare to Mac/Jetson decode tok/J).

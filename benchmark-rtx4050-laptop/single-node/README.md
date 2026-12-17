@@ -12,8 +12,10 @@ Single-node multi-backend sweep (`llama.cpp` CUDA `SM_89`, **Ollama**, **ExLlama
   - `ps -o rss=` at 50 ms on the active server PID (system RAM RSS)
 
 ## Metrics
-- **Output `tok/J` (decode-phase):** `OSL_p50 / (decode_power_W × p50_decode_s)`, classifying `nvidia-smi` samples using `request_ack_ns` → `request_end_ns` from `profile_export.jsonl`.
-- **Speed / latency:** `aiperf` p50 (`tok/s`, `TTFT`, `ITL`, `E2E`) over 20 requests at concurrency 1.
+
+- **Speed / latency:** aiperf p50 (`tok/s`, `TTFT`, `ITL`, `E2E`), 20 requests, concurrency 1.
+- **Power:** median `nvidia-smi power.draw` in decode windows (`profile_export.jsonl`) — **GPU only**, not laptop wall.
+- **tok/J (decode-phase):** `OSL_p50 / (decode_power_W × p50_decode_s)`.
 
 ### Sweep
 

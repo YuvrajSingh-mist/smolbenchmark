@@ -69,15 +69,9 @@ Models excluded: anything < 2B (not representative), MoE architectures (Granite 
 
 ### Tok/J calculation
 
-Power is sampled via macOS `powermetrics` (CPU + GPU + ANE combined) at 100 ms intervals. Each 500ms-combo window gets its own isolated `powermetrics.log`.
-
-Per-request phase timestamps from `profile_export.jsonl` (`request_start_ns`, `request_ack_ns`, `request_end_ns`) are used to classify each power sample as prefill or decode:
-
-```
-tok/J = OSL_p50 / (decode_power_W × p50_decode_s)
-```
-
-Decode-only energy is used because prefill is a one-time prompt cost; decode is the sustained generation load that matters for efficiency comparisons.
+- **Power:** `sudo powermetrics` combined CPU+GPU+ANE, 100 ms samples → per-combo `powermetrics.log`.
+- **Phases:** prefill/decode windows from `profile_export.jsonl` (`request_start_ns` / `request_ack_ns` / `request_end_ns`).
+- **tok/J:** `OSL_p50 / (decode_power_W × p50_decode_s)` — decode-phase only.
 
 ### Sweep
 
