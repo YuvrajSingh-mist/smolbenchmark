@@ -9,7 +9,7 @@ power-mode axis on Apple Silicon (no nvpmodel), so every chart here compares mod
 rather than faceting by power mode.
 
 Power/tok-J math is reused verbatim from the benchmark harness's own report generator
-(/tmp/blog_report_mac.py, embedded in benchmark-moe.sh) so the numbers here match report.md
+(generate_report.py, called by benchmark-moe.sh) so the numbers here match report.md
 and BLOG.md exactly: phase power comes from powermetrics samples classified into exact
 prefill/decode windows using per-request nanosecond timestamps from profile_export.jsonl,
 and output_tok_J = OSL_p50 / (decode_power_W * p50_decode_s) — decode energy only.
@@ -112,7 +112,7 @@ def save(fig, name):
     print(f"  saved {path.name}")
 
 
-# ── powermetrics loader (ported from /tmp/blog_report_mac.py's load_powermetrics) ──
+# ── powermetrics loader (ported from generate_report.py's load_powermetrics) ──
 # Combined (CPU+GPU+ANE) rail, one record per "Sampled system activity" block.
 _pm_cache = {}
 def load_powermetrics(log_path):
@@ -149,7 +149,7 @@ def load_powermetrics(log_path):
     return records
 
 
-# ── phase-separated tok/J (ported from /tmp/blog_report_mac.py's compute_tok_j) ──
+# ── phase-separated tok/J (ported from generate_report.py's compute_tok_j) ──
 # tok/J = OSL_p50 / (decode_power_W x p50_decode_s) — decode energy only.
 # prefill/decode windows come from profile_export.jsonl per-request ns timestamps;
 # falls back to TTFT_p50 + RL_p50 timeline reconstruction if jsonl is missing.

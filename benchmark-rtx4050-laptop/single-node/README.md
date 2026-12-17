@@ -1,5 +1,7 @@
 # RTX 4050 Laptop (6 GB VRAM) — Single-Node Benchmark
 
+**GPU suite report:** [BLOG.md](./BLOG.md) · [charts](./artifacts/charts/) · latest run [`artifacts/rtx4050-gpu-20261216-0318/report.md`](artifacts/rtx4050-gpu-20261216-0318/report.md)
+
 Single-node multi-backend sweep (`llama.cpp` CUDA `SM_89`, **Ollama**, **ExLlamaV3** via TabbyAPI) + `aiperf`, adapted from [`benchmark-mac-mini-m4/mixture-of-experts/benchmark-moe.sh`](../../benchmark-mac-mini-m4/mixture-of-experts/benchmark-moe.sh).
 
 ## Hardware Target
@@ -26,7 +28,7 @@ Mid/long-context grid (no 128–2k prompt points). Synthetic fixed-length prompt
 - **Context window:** `40960` tokens (`-c` / Ollama `num_ctx`) — room for max prompt 30720 + max gen 1024 plus chat-template headroom. Max prompt is **30720** (not 32768) so template overhead and generation still fit.
 - **Canonical cell:** `ctx=30720`, `gen=1024` — longest prompt and longest generation in this sweep (headline “best” comparisons on the leaderboard often pin here).
 - **Per-model caps:** if a model’s native `n_ctx` is smaller than the prompt length, that cell is **skipped** (logged, sweep continues). A few entries override `ctx_size` in `benchmark.sh` (e.g. SmallThinker caps below 40960).
-- **Suite size (`--suite gpu`):** 13 models — 6 non-reasoning, 4 MoE, 3 Ternary-Bonsai → **156 cells** per backend when every combo runs. **`--suite hybrid`** is **MoE only** (2 models, partial `-ngl` for GPU+RAM offload) → **24 cells** per GGUF backend, **12** for ExLlama (LFM2.5-8B-A1B only).
+- **Suite size (`--suite gpu`):** 13 models — 6 non-reasoning, 4 MoE, 3 Ternary-Bonsai → **156 cells** per backend (models that fit **fully on 6 GB VRAM** at `-ngl 99`). **`--suite hybrid`** is for **oversized** MoE (and future large dense) that need **6 GB VRAM + ~8 GB RAM** via partial `-ngl` — **not** small models that already fit on GPU alone.
 - **`--backend all` (default):** runs **llama.cpp → Ollama → ExLlamaV3** on the selected suite(s), with cooldown between combos/models/backends. ExLlama only runs models with a mapped **EXL3-4bpw** pack; others are skipped for that backend only.
 - **Flow per model:** start server → **smoke** one short generation (unless `--skip-smoke`) → aiperf each `gen<G>/ctx<P>` folder → kill server. Failed cells are logged and skipped; re-run **`--resume <artifact-dir>`** with the same `--backend` / `--suite` flags to fill gaps (`profile_export_aiperf.json` present = done).
 - **Filters:** `--only <substring>` limits models; `--dry-run` prints the planned matrix without servers.
@@ -95,7 +97,7 @@ export EXL3_DIR=$HOME/exl3-models
 
 Official Tabby path: install **TabbyAPI** with `pip install -U ".[cu12]"`, which pulls a **prebuilt** `exllamav3` wheel from **`https://github.com/turboderp-org/exllamav3`** (not the old `turboderp/exllamav3` name). Do **not** `pip install exllamav3` from bare PyPI — that ships sources and triggers a long CUDA JIT.
 
-**Official ExLlama rows** use only models in `EXL3_SOURCES` on **stock exllamav3 1.7.x** (no wheel edits). Preflight pins **`tokenizers>=0.21.0,<0.22.0`** in the Tabby venv so exllamav3 1.7.x can call `no_truncation()`. Models with no stock-loader pack (LFM2.5-2.6B U16 trellis, Ling EXL3) are in **`SKIPPED.md`** — do not publish them to the leaderboard or HF.
+**Official ExLlama rows** use only models in `EXL3_SOURCES` on **stock exllamav3 1.7.x** (no wheel edits). Preflight pins **`tokenizers>=0.21.0,<0.22.0`** in the Tabby venv. Do not publish **LFM2.5-2.6B** (U16 trellis pack) or **Ling-3.0-tiny** (EXL3 forward broken on stock wheel) to the leaderboard or HF.
 
 During `benchmark.sh` preflight, `ensure_tabbyapi` (`engines/exllamav3.sh`) installs Tabby `.[cu12]`, verifies `exllamav3_ext`, and applies the tokenizers pin. Log: `/tmp/exllama_import.log`.
 
@@ -103,7 +105,7 @@ Optional paths: `TABBYAPI_DIR` (`~/tabbyAPI`), `EXL3_DIR` (`~/exl3-models`).
 
 Gap cells: `bash benchmark.sh --backend <backend> --resume <artifact-dir> --only <substring>`.
 
-ExLlama **publishable** target is **48** cells (**5** models in `EXL3_SOURCES` × **12** combos). Ling and LFM2.5-2.6B ExLlama are out of scope (see **`SKIPPED.md`**). Artifact dirs may still contain extra experimental `exllamav3/` trees — exclude them from HF/leaderboard ingest.
+ExLlama **publishable** target is **48** cells (**5** models in `EXL3_SOURCES` × **12** combos). Artifact dirs may still contain extra experimental `exllamav3/` trees — exclude them from HF/leaderboard ingest.
 
 Repo-root `tools/` and any temporary files under `single-node/scripts/` are **local-only** (not in git). After a full run, `scripts/rtx4050_cleanup_ops.sh <artifact-dir>` deletes one-off queue/finish helpers when **156** Ollama + **48** publishable ExLlama cells are present.
 
@@ -144,27 +146,44 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 
 **ternary:** Ternary-Bonsai-2-9B / 2-4B / 2-2B (`Q2_0`)
 
-### `--suite hybrid` (MoE only · partial `-ngl`)
+### `--suite hybrid` (partial `-ngl` · 6 GB VRAM + system RAM)
 
-Large MoE GGUFs that do not fit at `-ngl 99` on 6 GB VRAM; remainder runs on **CPU + system RAM** (llama.cpp layer split).
+**Only models too large for full GPU** at `-c 40960` / `Q4_K_M` on this laptop. Do **not** put “fits on 6 GB alone” MoE here (e.g. OLMoE-7B Q4 ~4.2 GB, Nemotron-3-Nano-4B ~2.8 GB belong in **`--suite gpu`**, not hybrid).
+
+**In harness today (hybrid):** LFM2.5-8B-A1B, Mellum2.1-12B-A2.5B-Thinking, **gpt-oss-20b**, **gemma3-12b-it** (4 models × 12 cells × 2 backends = **96 cells** when all run).
+
+**Not for 6+8 GB hybrid:** 30B-class MoE (Qwen3-30B-A3B, Nemotron-30B-A3B, Granite-H-Small — ~18–22 GB Q4 weights alone).
 
 | Model | `-ngl` / Ollama `num_gpu` | Notes |
 |--------|---------------------------|--------|
-| LFM2.5-8B-A1B | **22** | Liquid MoE |
-| Mellum2.1-12B-A2.5B-Thinking | **16** | JetBrains MoE (thinking weights; decode sweep uses greedy temp 0 like other rows) |
+| LFM2.5-8B-A1B | **`HYBRID_NGL_UNIFIED`** (same for both) | Liquid MoE |
+| Mellum2.1-12B-A2.5B-Thinking | **`HYBRID_NGL_UNIFIED`** | JetBrains MoE |
+| gpt-oss-20b | **`HYBRID_NGL_UNIFIED`** | OpenAI MoE (~11.6 GB Q4) |
+| gemma3-12b-it | **`HYBRID_NGL_UNIFIED`** | Google dense (~7.3 GB Q4) |
 
-**Where `-ngl` came from:** pinned during **manual load smoke** on this machine (6 GB VRAM, ~8 GB free RAM, `-c 40960`) so servers start without OOM — **not** an official Liquid/JetBrains/Ollama “optimized” profile. Community practice for llama.cpp MoE on consumer GPUs is the same knob: raise `-ngl` until VRAM is full, accept CPU/RAM for the rest ([ggml `--gpu-layers` / `-ngl`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), Ollama [`num_gpu`](https://github.com/ollama/ollama/blob/main/docs/modelfile.md)). There is no widely published “use exactly 22 for LFM2.5-8B on 4050” recipe; treat these as **harness constants** unless you re-smoke and pass `--ngl N`.
+**Unified N (fair “All” + cross-backend):** one integer in `benchmark.sh` for every hybrid row. Recompute with:
+
+```bash
+bash benchmark.sh --hybrid-ngl-probe   # preflight (GGUF via hf) + engines smoke → patches HYBRID_NGL_UNIFIED
+# same as: bash hybrid_probe_run.sh
+```
+
+Policy: per model, `N_fair = min(max_llamacpp, max_ollama)` from high→low smoke at `-c 40960`; then **`HYBRID_NGL_UNIFIED = min(N_fair)`** across hybrid models so llama.cpp and Ollama stay comparable when filters show **All**. Override once with `bash benchmark.sh --ngl N --suite hybrid …`.
+
+**Where values came from:** automated probe on this laptop (6 GB VRAM + ~8 GB RAM), not vendor recipes. Community practice for llama.cpp MoE on consumer GPUs is the same knob: raise `-ngl` until VRAM is full, accept CPU/RAM for the rest ([ggml `--gpu-layers` / `-ngl`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), Ollama [`num_gpu`](https://github.com/ollama/ollama/blob/main/docs/modelfile.md)). There is no widely published “use exactly 22 for LFM2.5-8B on 4050” recipe; treat these as **harness constants** unless you re-smoke and pass `--ngl N`.
 
 **Per-backend flags (hybrid MoE — applied by `benchmark.sh`, not hand-tuned):**
 
 | | llama.cpp | Ollama | ExLlamaV3 / Tabby |
 |--|-----------|--------|-------------------|
-| GPU split | `-ngl <table>` | Modelfile `PARAMETER num_gpu <same>` | **No split** — whole EXL3 pack on GPU (may OOM; Mellum has no pack) |
+| GPU split | `-ngl <table>` | Modelfile `PARAMETER num_gpu <same>` | **Not used** — `--suite hybrid` runs **llama.cpp + Ollama only** (no ExLlama) |
 | Context | `-c 40960` | `num_ctx 40960` | `max_seq_len` / `cache_size` 40960 |
 | Decode fairness | `-fa 1 --temp 0 --ignore-eos --no-cache-prompt --cache-ram 0 --parallel 1` | `OLLAMA_FLASH_ATTENTION=1`, temp 0, `--ignore-eos` wrapper on vendored `llama-server` | `temperature.override: 0`, `max_batch_size: 1` |
 | Thinking off (LFM) | `--chat-template-kwargs '{"enable_thinking":false}'` | (no `think` param on v0.40.22) | n/a |
 
-ExLlama: only **LFM2.5-8B-A1B** has a mapped EXL3 pack; Mellum skipped.
+**ExLlama and hybrid:** Tabby/ExLlamaV3 has **no** partial GPU offload (no Ollama-style `num_gpu`, no llama.cpp `-ngl`). A hybrid-suite ExLlama row is still **full EXL3 on GPU** — only **LFM2.5-8B-A1B** is attempted; **Mellum** has no EXL3 mapping and is skipped. Compare hybrid GGUF backends using **GPU load → Hybrid** on the leaderboard; ExLlama rows stay **Full GPU**.
+
+**Ollama hybrid after a Modelfile fix:** `import_ollama_model` now runs `ollama rm local-<slug>` before each `ollama create`. To fix cells imported **before** `num_gpu` was added, remove stale tags once then resume: `ollama rm local-lfm2.5-8b-a1b local-mellum2.1-12b-a2.5b` and `bash benchmark.sh --backend ollama --suite hybrid --skip-build --resume <artifact-dir>` (or let the full `--suite hybrid` run hit Ollama after llamacpp).
 
 ## Usage
 ```bash
@@ -176,10 +195,11 @@ bash benchmark.sh --dry-run --suite hybrid
 # Hybrid MoE — one backend at a time (recommended on 6 GB; script handles DL, smoke, aiperf)
 bash benchmark.sh --backend llamacpp --suite hybrid --skip-build
 bash benchmark.sh --backend ollama     --suite hybrid --skip-build
-bash benchmark.sh --backend exllamav3  --suite hybrid --skip-build
-
-# All three backends sequentially (default); long run + cooldowns between backends
+# Hybrid backends: llama.cpp → (GPU <= 38°C + 15 min) → Ollama
 bash benchmark.sh --suite hybrid --skip-build
+
+# Unified N smoke only (no aiperf):
+bash hybrid_probe_run.sh
 
 # Resume same artifact dir after gap / reboot
 bash benchmark.sh --suite hybrid --skip-build --resume artifacts/rtx4050-hybrid-YYYYMMDD-HHMM

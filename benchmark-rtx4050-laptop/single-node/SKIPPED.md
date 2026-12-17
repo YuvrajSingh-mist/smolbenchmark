@@ -22,12 +22,8 @@
 ## ling-3.0-tiny-7.9b-a1.3b (suite=gpu, family=moe, backend=llamacpp)
 
 - **Run:** `artifacts/rtx4050-gpu-20261216-0318`
-- **Result:** 0/12 cells — no `profile_export_aiperf.json`
-- **GGUF:** present and loads in `llama-server` (`Ling-3.0-tiny-Q4_K_M.gguf`)
-- **Cause:** aiperf dataset configure fails loading HF tokenizer / config for `inclusionAI/Ling-3.0-tiny`:
-  `StrictDataclassFieldValidationError: Field 'kda_lower_bound' expected float, got int (value: -5)`
-- **Not:** missing weights / CUDA OOM (server came up; GPU sat idle during failed configures)
-- **Evidence:** `llamacpp/moe/ling-3.0-tiny-7.9b-a1.3b/*/logs/aiperf.log`
+- **Result:** **12/12** llama.cpp cells in the final tree (tokenizer issue was resolved for this rerun)
+- **Gap:** Ollama missing **1** cell — `gen1024/ctx30720` (155/156 Ollama total)
 
 ### Same issue elsewhere (research)
 

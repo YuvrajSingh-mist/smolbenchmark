@@ -10,11 +10,11 @@ smolbenchmark is a collection of **self-contained per-device benchmark folders**
 
 There is no test suite. Results are **generated, never hand-authored** — and there are TWO distinct generation paths, don't conflate them:
 
-1. **The `report.md` inside an artifact dir is written by the `.sh` script itself** at the end of a run, via an embedded Python heredoc (written to `/tmp/blog_report*.py` or `/tmp/moe_report.py`). Exceptions: `benchmark_all_bonsai.sh` (Jetson bonsai) generates **no report**; Android copies its folder's `generate_report.py` into the artifact dir and runs it.
-2. **Charts and `RESULTS.md` come from the folder's `generate_*.py`**, run manually:
+1. **The `report.md` inside an artifact dir is written at the end of a run** by the folder's sibling `generate_report.py` (or `generate_run_report.py` / `generate_run_report_v1.py` / `generate_rpc_report.py` where names collide). The `.sh` script calls `python3 "$SCRIPT_DIR/<that file>" ...` — it is **not** an embedded heredoc written to `/tmp`. Exceptions: `benchmark_all_bonsai.sh` (Jetson bonsai) generates **no report**; Android copies its folder's `generate_report.py` into the artifact dir and runs it.
+2. **Charts and `RESULTS.md` come from separate `generate_*.py` helpers**, run manually (do not conflate with the run-time `report.md` generators above):
    - `generate_combined_charts.py` — takes **no args**; it has a hardcoded `RUNS` dict you must edit to point at the new artifact dir. Writes `artifacts/charts/*.png`. Needs pandas/seaborn/matplotlib.
-   - `generate_report.py` (Jetson, mobile) — takes the artifact `base_dir` as an arg; writes `RESULTS.md` (Jetson) / `report.md` (mobile; mobile's also takes thermal/timing/ctx/framework/device positional args).
-   - Mac MoE extras: `generate_appendix_i2_charts.py`, `generate_hw_utilization_charts.py` (no args, hardcoded dirs). Mac non-reasoning and Pi folders have **no generators**.
+   - `generate_report.py` for Jetson non-reasoning **RESULTS.md** (distinct from that folder's `generate_run_report*.py` which writes `report.md`) and mobile `report.md` (mobile's also takes thermal/timing/ctx/framework/device positional args).
+   - Mac MoE extras: `generate_appendix_i2_charts.py`, `generate_hw_utilization_charts.py` (no args, hardcoded dirs). Mac non-reasoning and Pi folders have **no chart generators** (they do have run-time `generate_report.py` for `report.md`).
 
 The `.sh` scripts are not unit-testable — they need real hardware, `sudo`, and multi-hour runs. Use `--dry-run` to validate script CLI/filtering without running.
 

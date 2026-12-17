@@ -1,6 +1,13 @@
 # Mac Mini M4 LLM Benchmark
 
-Throughput and energy-efficiency benchmarks for dense, instruction-tuned LLMs on a Mac Mini M4 (16 GB unified memory). Measures tok/s, TTFT, ITL, and tok/J (tokens per joule) across 10 models and 15 prompt × gen combos per model using llama.cpp and Ollama backends.
+Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini M4 (16 GB unified memory). Measures tok/s, TTFT, ITL, and tok/J (tokens per joule) across llama.cpp (Metal), Ollama, and MLX-LM.
+
+## Reports
+
+| Suite | Write-up | Charts |
+|-------|----------|--------|
+| Dense / non-reasoning | [BLOG.md](./non-reasoning-models/BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-non-reasoning-benchmark/) | [`non-reasoning-models/artifacts/charts/`](./non-reasoning-models/artifacts/charts/) |
+| Mixture-of-Experts | [BLOG.md](./mixture-of-experts/BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/) | [`mixture-of-experts/artifacts/charts/`](./mixture-of-experts/artifacts/charts/) |
 
 ---
 

@@ -273,6 +273,23 @@ resolve_backends() {
         *)   echo "$BACKEND_FILTER" ;;
     esac
 }
+
+# Block until GPU junction temp is at or below max_c (default 38°C).
+wait_gpu_temp_max() {
+    local max_c="${1:-38}"
+    local t
+    while true; do
+        t=$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')
+        t=${t%.*}
+        if [ -n "$t" ] && [ "$t" -le "$max_c" ] 2>/dev/null; then
+            log "GPU temp ${t}°C (<= ${max_c}°C)"
+            return 0
+        fi
+        log "GPU temp ${t:-?}°C — waiting for <= ${max_c}°C..."
+        sleep 30
+    done
+}
+
 backend_needs_gguf() {
     case "$1" in llamacpp|ollama) return 0 ;; *) return 1 ;; esac
 }

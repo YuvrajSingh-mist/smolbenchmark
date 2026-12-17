@@ -57,13 +57,13 @@ tags:
 
 Six small MoE / hybrid-MoE models were benchmarked on Mac Mini M4 under **llama.cpp (Metal)**, and the three with published 4-bit MLX weights were also benchmarked under **MLX-LM**, for a direct backend comparison. Each model ran *18 combinations* of *prompt × generation length* (20 requests per combo), including a long-context 30,720-token cell.
 
-**Key finding: the fastest model at short context is not the fastest model at long context.** SmallThinker-4B-A0.6B is the clear leader at ctx=256, gen=1024 (**126.42 [tok/s](#appendix-i1)**), but its throughput collapses to **43.5 %** of that by ctx=30720 (55.0 [tok/s](#appendix-i1)) - the steepest drop of any model tested. LFM2.5-8B-A1B, despite starting slower (83.0 [tok/s](#appendix-i1) at ctx=256, gen=1024), retains **76.7 %** of its short-context speed at ctx=30720 and ends up the fastest model at the canonical long-context cell (**63.7 [tok/s](#appendix-i1)**).
+**Key finding: the fastest model at short context is not the fastest model at long context.** SmallThinker-4B-A0.6B is the clear leader at ctx=256, gen=1024 (**126.42 [tok/s](#appendix-i1)**), but its throughput collapses to **43.5 %** of that by ctx=30720 (55.0 [tok/s](#appendix-i1)) - the steepest drop of any model tested. LFM2.5-8B-A1B, despite starting slower (83.0 [tok/s](#appendix-i1) at ctx=256, gen=1024), retains **76.8 %** of its short-context speed at ctx=30720 and ends up the fastest model at the canonical long-context cell (**63.7 [tok/s](#appendix-i1)**).
 
 **Backend finding: llama.cpp vs MLX-LM is architecture-dependent, not a clean sweep either way.** Granite-4.0-H-Tiny is **~1.3-1.4× faster under MLX-LM** across the sweep; Trinity-Nano-Preview and LFM2.5-8B-A1B are **~5-8 % faster under llama.cpp** on average. There is no single "winning" backend for this model class on Apple Silicon - unlike the CUDA/Jetson case where llama.cpp swept almost every model.
 
 **Sub-5B standouts at ctx=256, llama.cpp:**
 - **SmallThinker-4B-A0.6B** - **130.75 [tok/s](#appendix-i1)**, best **short-context** throughput and best [tok/J](#appendix-i3) anywhere in the sweep (**8.56** [tok/J](#appendix-i3) at ctx=256, gen=1024), ~3.6 GB peak [RSS](#appendix-i13) at Q4_K_M
-- **Trinity-Nano-Preview** - **90.11 [tok/s](#appendix-i1)** at ctx=256, 2nd-best [tok/J](#appendix-i3) anywhere in the sweep (**6.75** at ctx=512, gen=1024) in the smallest footprint (~4.3 GB peak [RSS](#appendix-i13))
+- **Trinity-Nano-Preview** - **86.8 [tok/s](#appendix-i1)** at ctx=256, gen=1024 (same cell as [Table 12](#table-12)), 2nd-best [tok/J](#appendix-i3) anywhere in the sweep (**6.75** at ctx=512, gen=1024) in the smallest footprint (~4.3 GB peak [RSS](#appendix-i13))
 
 **Canonical long-context cell (ctx=30720, gen=1024), llama.cpp:**
 - **LFM2.5-8B-A1B** leads on throughput (**63.73 [tok/s](#appendix-i1)**, 4 % ahead of Trinity-Nano, 40 % ahead of SmallThinker)
@@ -467,7 +467,7 @@ What [Figure 18](#figure-18) adds is the *shape*: under **llama.cpp**, Granite-4
 | Model | [Tok/s](#appendix-i1) @ ctx=256 | [Tok/s](#appendix-i1) @ ctx=30720 | Retained |
 |-------|---------:|---------:|---------:|
 | granite4-h-tiny        | 50.6  | 45.5 | **89.9 %** |
-| lfm2.5-8b-a1b          | 83.0  | 63.7 | 76.7 % |
+| lfm2.5-8b-a1b          | 83.0  | 63.7 | 76.8 % |
 | trinity-nano           | 86.8  | 61.1 | 70.4 % |
 | gemma4-e4b             | 30.4  | 22.5 | 74.0 % |
 | gemma4-e2b             | 58.1  | 42.0 | 72.4 % |

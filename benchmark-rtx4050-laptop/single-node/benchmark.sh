@@ -16,6 +16,7 @@
 #   bash benchmark.sh --skip-smoke
 #   bash benchmark.sh --skip-build
 #   bash benchmark.sh --dry-run
+#   bash benchmark.sh --preflight-only   # GGUF/EXL3 + backends only (no aiperf sweep)
 #   bash benchmark.sh --resume DIR
 #   bash benchmark.sh --no-power
 
@@ -25,10 +26,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "$SCRIPT_DIR/lib/common.sh"
 
-# ── Auto-relaunch inside tmux if not already there (skip for --dry-run) ───────
-_is_dry=0
-for _a in "$@"; do [ "$_a" = "--dry-run" ] && _is_dry=1 && break; done
-if [ -z "${TMUX:-}" ] && [ "$_is_dry" = 0 ]; then
+# ── Auto-relaunch inside tmux if not already there (skip for --dry-run / probe helpers) ─
+_skip_tmux=0
+for _a in "$@"; do
+    case "$_a" in --dry-run|--preflight-only|--hybrid-ngl-probe) _skip_tmux=1; break ;; esac
+done
+if [ -z "${TMUX:-}" ] && [ "$_skip_tmux" = 0 ]; then
     ensure_tmux || exit 1
     SESSION="rtx4050-bench"
     tmux kill-session -t "$SESSION" 2>/dev/null || true
@@ -48,7 +51,7 @@ if [ -z "${TMUX:-}" ] && [ "$_is_dry" = 0 ]; then
     echo "Attach with:  tmux attach -t $SESSION"
     exit 0
 fi
-unset _is_dry _a
+unset _skip_tmux _a
 # ── Config ────────────────────────────────────────────────────────────────────
 BACKEND_FILTER="all"   # all | llamacpp | ollama | exllamav3
 SUITE_FILTER="all"     # all | gpu | hybrid
@@ -57,6 +60,8 @@ ONLY_MODEL=""
 SKIP_SMOKE=0
 SKIP_BUILD=0
 DRY_RUN=0
+PREFLIGHT_ONLY=0
+HYBRID_NGL_PROBE=0
 RESUME_DIR=""
 NO_POWER=0
 NGL_OVERRIDE=""
@@ -67,7 +72,9 @@ RANDOM_SEED=42
 REQUEST_TIMEOUT=180
 COOLDOWN_COMBO=10
 COOLDOWN_MODEL=30
-COOLDOWN_BACKEND=45
+COOLDOWN_BACKEND=45      # gpu / all suite between backends (seconds)
+COOLDOWN_BACKEND_HYBRID=900   # hybrid: 15 min between llama.cpp and Ollama
+GPU_COOLDOWN_TEMP_MAX=38
 SERVER_STARTUP_TIMEOUT=300
 
 # Laptop GPU workloads are mid/long-context; skip tiny 256–2k prompts.
@@ -124,7 +131,7 @@ EXL3_QUANT="EXL3-4bpw"
 # ── Model table: name|suite|family|quant|ngl|gguf_path|tokenizer|ctx_size ─────
 # suite:
 #   gpu    = fits purely on GPU / RTX 4050 6 GB VRAM (-ngl 99)
-#   hybrid = MoE only: partial -ngl (GPU layers + CPU/RAM offload). Not ternary/dense.
+#   hybrid = partial -ngl (GPU layers + CPU/RAM offload): large MoE + large dense. Not ternary.
 # family (artifact subfolder under <backend>/):
 #   non-reasoning = dense instruct; optional thinking disabled for this sweep
 #   moe           = sparse / hybrid-MoE architectures
@@ -150,11 +157,16 @@ declare -a MODELS=(
     "ternary-bonsai-2-2b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-2B-Q2_0.gguf|Qwen/Qwen3.5-2B|40960"
 
     # ── moe — hybrid (partial -ngl) — all Q4_K_M ──────────────────────────────
-    # -ngl values: manual VRAM/RSS smoke on this laptop (6 GB VRAM + ~8 GB free RAM);
-    # not vendor-tuned. Override sweep-wide with: bash benchmark.sh --ngl N ...
-    "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|22|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|40960"
-    "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|16|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|40960"
+    # One N for every hybrid row (fair vs llama.cpp + Ollama + cross-model "All" view).
+    # Set by hybrid_ngl_probe.sh; table ngl column ignored unless --ngl override.
+    "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|40960"
+    "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|40960"
+    "gpt-oss-20b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gpt-oss-20b-Q4_K_M.gguf|openai/gpt-oss-20b|40960"
+    "gemma3-12b-it|hybrid|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/google_gemma-3-12b-it-Q4_K_M.gguf|google/gemma-3-12b-it|40960"
 )
+
+# Unified hybrid GPU layers (see hybrid_ngl_probe.sh). min(model, min(llama_max, ollama_max)).
+HYBRID_NGL_UNIFIED=16
 
 # ── GGUF download sources: local_filename -> "hf_repo hf_filename" ────────────
 declare -A GGUF_SOURCES=(
@@ -170,6 +182,8 @@ declare -A GGUF_SOURCES=(
     ["granite-4.0-h-tiny-Q4_K_M.gguf"]="unsloth/granite-4.0-h-tiny-GGUF granite-4.0-h-tiny-Q4_K_M.gguf"
     ["LFM2.5-8B-A1B-Q4_K_M.gguf"]="LiquidAI/LFM2.5-8B-A1B-GGUF LFM2.5-8B-A1B-Q4_K_M.gguf"
     ["Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"]="JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"
+    ["gpt-oss-20b-Q4_K_M.gguf"]="unsloth/gpt-oss-20b-GGUF gpt-oss-20b-Q4_K_M.gguf"
+    ["google_gemma-3-12b-it-Q4_K_M.gguf"]="bartowski/google_gemma-3-12b-it-GGUF google_gemma-3-12b-it-Q4_K_M.gguf"
     ["Ternary-Bonsai-2-9B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf"
     ["Ternary-Bonsai-2-4B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-4B-gguf Ternary-Bonsai-2-4B-Q2_0.gguf"
     ["Ternary-Bonsai-2-2B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-2B-gguf Ternary-Bonsai-2-2B-Q2_0.gguf"
@@ -184,8 +198,8 @@ declare -A EXL3_SOURCES=(
     ["qwen3.5-4b"]="UnstableLlama/Qwen3.5-4B-exl3-4.00bpw"
     ["qwen3.5-2b"]="UnstableLlama/Qwen3.5-2B-exl3-4.00bpw"
     ["trinity-nano"]="alpindale/Trinity-Nano-Preview-exl3-4.0bpw"
-    # lfm2.5-2.6b: 0xzknw pack needs local P1 (U16 trellis) — not leaderboard-eligible. See SKIPPED.md.
-    # Ling EXL3 skipped — P2 load only; forward fails reconstruct bounds. See SKIPPED.md.
+    # lfm2.5-2.6b: 0xzknw pack needs local P1 (U16 trellis) — not leaderboard-eligible.
+    # Ling EXL3 skipped — P2 load only; forward fails reconstruct bounds on stock wheel.
     ["lfm2.5-8b-a1b"]="blockblockblock/LFM2.5-8B-A1B-exl3-4.0bpw"
 )
 # Leaderboard / HF ExLlama ingest must match EXL3_SOURCES only (48 cells = 5 models × 12 combos).
@@ -200,6 +214,8 @@ while [[ $# -gt 0 ]]; do
         --skip-smoke) SKIP_SMOKE=1;        shift ;;
         --skip-build) SKIP_BUILD=1;        shift ;;
         --dry-run)    DRY_RUN=1;           shift ;;
+        --preflight-only) PREFLIGHT_ONLY=1; shift ;;
+        --hybrid-ngl-probe) HYBRID_NGL_PROBE=1; SUITE_FILTER=hybrid; shift ;;
         --resume)     RESUME_DIR="$2";     shift 2 ;;
         --no-power)   NO_POWER=1;          shift ;;
         *) echo "Unknown arg: $1"; exit 1 ;;
@@ -246,20 +262,27 @@ for entry in "${MODELS[@]}"; do
     MODEL_SUITES+=("$_s")
     MODEL_FAMILIES+=("$_f")
     MODEL_QUANTS+=("$_q")
-    MODEL_NGLS+=("${NGL_OVERRIDE:-$_ngl}")
+    if [ -n "$NGL_OVERRIDE" ]; then
+        _use_ngl="$NGL_OVERRIDE"
+    elif [ "$_s" = hybrid ]; then
+        _use_ngl="$HYBRID_NGL_UNIFIED"
+    else
+        _use_ngl="$_ngl"
+    fi
+    MODEL_NGLS+=("$_use_ngl")
     MODEL_PATHS+=("$_p")
     MODEL_TOKENIZERS+=("$_t")
     MODEL_CTX_SIZES+=("${_c:-$CONTEXT_SIZE}")
 done
 
-# --suite hybrid = MoE partial -ngl only (GPU VRAM + CPU/RAM for experts), not ternary/dense.
+# --suite hybrid = partial -ngl (large MoE + large dense); never ternary.
 model_in_suite_filter() {
     local idx="$1"
     if [ "$SUITE_FILTER" = "all" ]; then
         return 0
     fi
     [ "${MODEL_SUITES[$idx]}" = "$SUITE_FILTER" ] || return 1
-    if [ "$SUITE_FILTER" = "hybrid" ] && [ "${MODEL_FAMILIES[$idx]}" != "moe" ]; then
+    if [ "$SUITE_FILTER" = "hybrid" ] && [ "${MODEL_FAMILIES[$idx]}" = "ternary" ]; then
         return 1
     fi
     return 0
@@ -268,6 +291,14 @@ model_in_suite_filter() {
 BACKENDS_TO_RUN=()
 # shellcheck disable=SC2207
 BACKENDS_TO_RUN=($(resolve_backends))
+# Hybrid = partial -ngl on GGUF only; no ExLlama (no layer split).
+if [ "$SUITE_FILTER" = "hybrid" ]; then
+    BACKENDS_TO_RUN=($(printf '%s\n' "${BACKENDS_TO_RUN[@]}" | grep -v '^exllamav3$' || true))
+    if [ ${#BACKENDS_TO_RUN[@]} -eq 0 ]; then
+        echo "ERROR: hybrid suite has no GGUF backends (use llamacpp and/or ollama)"
+        exit 1
+    fi
+fi
 
 # ── Plan summary ──────────────────────────────────────────────────────────────
 banner "RTX 4050 Laptop Single-Node Benchmark"
@@ -281,6 +312,8 @@ echo "  Artifacts : $BASE_ARTIFACT"
 [ -n "$ONLY_MODEL" ]   && echo "  Filter    : $ONLY_MODEL"
 [ -n "$NGL_OVERRIDE" ] && echo "  NGL       : $NGL_OVERRIDE (override)"
 [ "$DRY_RUN"  = 1 ]    && echo "  Mode      : DRY RUN"
+[ "$PREFLIGHT_ONLY" = 1 ] && echo "  Mode      : PREFLIGHT ONLY"
+[ "$HYBRID_NGL_PROBE" = 1 ] && echo "  Mode      : HYBRID NGL PROBE"
 [ "$NO_POWER" = 1 ]    && echo "  Power     : DISABLED"
 [ -n "$RESUME_DIR" ]   && echo "  Mode      : RESUME ($RESUME_DIR)"
 
@@ -446,6 +479,30 @@ if [ "$NEED_EXL3" = 1 ]; then
     done
 fi
 
+if [ "$HYBRID_NGL_PROBE" = 1 ] && [ "$DRY_RUN" != 1 ]; then
+    PROBE_LOG="/tmp/hybrid_ngl_probe.log"
+    banner "Hybrid unified -ngl probe (llama.cpp + Ollama engines)"
+    log "Waiting for GPU <= ${GPU_COOLDOWN_TEMP_MAX}°C..."
+    wait_gpu_temp_max "$GPU_COOLDOWN_TEMP_MAX"
+    log "Running hybrid_ngl_probe.sh → $PROBE_LOG"
+    bash "$SCRIPT_DIR/hybrid_ngl_probe.sh" 2>&1 | tee "$PROBE_LOG"
+    N=$(grep -E '^UNIFIED_HYBRID_NGL=' "$PROBE_LOG" | tail -1 | cut -d= -f2)
+    if [ -z "$N" ] || [ "$N" -le 0 ] 2>/dev/null; then
+        echo "ERROR: hybrid -ngl probe did not yield UNIFIED_HYBRID_NGL"
+        exit 1
+    fi
+    log "Patching HYBRID_NGL_UNIFIED=$N in benchmark.sh"
+    sed -i "s/^HYBRID_NGL_UNIFIED=.*/HYBRID_NGL_UNIFIED=$N/" "$SCRIPT_DIR/benchmark.sh"
+    grep '^HYBRID_NGL_UNIFIED=' "$SCRIPT_DIR/benchmark.sh"
+    log "Hybrid N probe complete — run: bash benchmark.sh --suite hybrid --skip-build"
+    exit 0
+fi
+
+if [ "$PREFLIGHT_ONLY" = 1 ]; then
+    banner "Preflight complete (no aiperf sweep)"
+    exit 0
+fi
+
 if [ "$DRY_RUN" != 1 ]; then
     for b in "${BACKENDS_TO_RUN[@]}"; do
         mkdir -p "$BASE_ARTIFACT/$b/non-reasoning" \
@@ -480,9 +537,15 @@ TOTAL_PER_MODEL=$(( ${#PROMPT_LENGTHS[@]} * ${#GEN_LENGTHS[@]} ))
 FIRST_BACKEND=1
 for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
     if [ "$FIRST_BACKEND" = 0 ] && [ "$DRY_RUN" != 1 ]; then
-        log "Backend cooldown ${COOLDOWN_BACKEND}s..."
         kill_all_servers
-        sleep "$COOLDOWN_BACKEND"
+        if [ "$SUITE_FILTER" = "hybrid" ]; then
+            log "Hybrid backend cooldown (GPU <= ${GPU_COOLDOWN_TEMP_MAX}°C, then ${COOLDOWN_BACKEND_HYBRID}s)..."
+            wait_gpu_temp_max "$GPU_COOLDOWN_TEMP_MAX"
+            sleep "$COOLDOWN_BACKEND_HYBRID"
+        else
+            log "Backend cooldown ${COOLDOWN_BACKEND}s..."
+            sleep "$COOLDOWN_BACKEND"
+        fi
     fi
     FIRST_BACKEND=0
 
@@ -501,6 +564,9 @@ for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
 
         model_in_suite_filter "$i" || continue
         [[ -n "$ONLY_MODEL" && "${MODEL_NAME,,}" != *"${ONLY_MODEL,,}"* ]] && continue
+        if [ "$BACKEND" = "exllamav3" ] && [ "$MODEL_SUITE" = hybrid ]; then
+            continue
+        fi
 
         # ExLlama always reports EXL3-4bpw (fair match to GGUF Q4_K_M)
         if [ "$BACKEND" = "exllamav3" ]; then
@@ -660,9 +726,14 @@ for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
                         ;;
                 esac
 
+                ngl_record="$MODEL_NGL"
+                if [ "$BACKEND" = "exllamav3" ]; then
+                    # ExLlama loads the full EXL3 pack on GPU; no -ngl / partial offload.
+                    ngl_record=99
+                fi
                 printf '{"model":"%s","suite":"%s","family":"%s","quant":"%s","backend":"%s","ngl":%d,"gen":%d,"ctx":%d}\n' \
                     "$MODEL_NAME" "$MODEL_SUITE" "$MODEL_FAMILY" "$MODEL_QUANT" "$BACKEND_LABEL" \
-                    "$MODEL_NGL" "$GEN" "$CTX" > "$ARTIFACT_DIR/combo_info.json"
+                    "$ngl_record" "$GEN" "$CTX" > "$ARTIFACT_DIR/combo_info.json"
 
                 RSS_PID=$(server_pid_for_rss "$BACKEND")
                 start_combo_power "$ARTIFACT_DIR"

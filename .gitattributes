@@ -1,0 +1,12 @@
+# Vendored third-party source: excluded from GitHub language stats.
+#
+# Everything tracked under benchmark-tablets/ is a separately-cloned third-party
+# app, not smolperfbenchmark source:
+#   - pipette-clients/      external Liquid AI Rust/Kotlin/Swift workspace
+#   - google-edge-gallery/  Google Edge Gallery Android app
+#
+# Without these rules GitHub reports this repo's primary language as Kotlin (and
+# previously Rust), because those trees carry 373 .kt / 244 .rs / 254 .swift
+# files while the actual project is ~12 shell scripts and ~10 Python generators.
+benchmark-tablets/pipette-clients/**     linguist-vendored
+benchmark-tablets/google-edge-gallery/** linguist-vendored

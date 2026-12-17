@@ -95,7 +95,9 @@ ollama_template_type() {
         lfm*)                 echo "lfm" ;;
         gemma*)               echo "gemma" ;;
         granite*)             echo "chatml" ;;
-        qwen*|ternary-bonsai*|trinity*|ling*|smallthinker*|mellum*)
+        gpt-oss*|gpt*)
+                              echo "chatml" ;;
+        qwen*|ternary-bonsai*|trinity*|ling*|smallthinker*|mellum*|olmoe*|nemotron*)
                               echo "chatml" ;;
         *)                    echo "chatml" ;;
     esac
@@ -228,7 +230,9 @@ import_ollama_model() {
         return 1
     fi
 
-    log "  Importing GGUF as $import_tag (template=$tmpl_type)…" >&2
+    log "  Importing GGUF as $import_tag (template=$tmpl_type, num_gpu=$ngl)…" >&2
+    # Drop stale tag so ollama create always picks up the current Modelfile (e.g. hybrid num_gpu).
+    ollama rm "$import_tag" >/dev/null 2>&1 || true
     local tmp_modelfile="/tmp/ollama_modelfile_${model_name}"
     make_ollama_modelfile "$gguf_path" "$tmpl_type" "$ctx_size" "$model_name" "$ngl" > "$tmp_modelfile"
     local err

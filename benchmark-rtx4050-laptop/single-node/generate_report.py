@@ -172,7 +172,7 @@ def main(base_dir):
             detail = ", ".join(f"`{m}` ({n})" for m, n in sorted(by_model.items()))
             lines += [
                 f"- **Not for leaderboard / HF official ExLlama:** {len(held)} cells — {detail}. "
-                "See `SKIPPED.md` (patched loader or broken pack).",
+                "Not in EXL3_SOURCES / stock loader only (see README).",
             ]
         lines.append("")
 
