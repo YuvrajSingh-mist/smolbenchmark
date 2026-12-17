@@ -188,10 +188,6 @@ declare -A EXL3_SOURCES=(
     ["ling-3.0-tiny-7.9b-a1.3b"]="0xzknw/Ling-3.0-tiny-EXL3-4bpw"
     ["lfm2.5-8b-a1b"]="blockblockblock/LFM2.5-8B-A1B-exl3-4.0bpw"
 )
-# Set EXLLAMAV3_FORCE_EXPERIMENTAL=1 to benchmark these before patches land upstream.
-# ensure_tabbyapi applies patch_tabby_exllamav3.py by default (U16 + Ling alt_key).
-declare -A EXL3_EXPERIMENTAL=()
-
 # ── Argument parsing ──────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -495,11 +491,6 @@ for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
         # ExLlama always reports EXL3-4bpw (fair match to GGUF Q4_K_M)
         if [ "$BACKEND" = "exllamav3" ]; then
             MODEL_QUANT="$EXL3_QUANT"
-            if [ -n "${EXL3_EXPERIMENTAL[$MODEL_NAME]:-}" ] && [ "${EXLLAMAV3_FORCE_EXPERIMENTAL:-0}" != "1" ]; then
-                log "[SKIP] $BACKEND/$MODEL_NAME — ${EXL3_EXPERIMENTAL[$MODEL_NAME]}"
-                SKIPPED_MODELS+=("$BACKEND:$MODEL_NAME (EXL3 experimental)")
-                continue
-            fi
         fi
 
         FAMILY_DIR="$BASE_ARTIFACT/$BACKEND/$MODEL_FAMILY"

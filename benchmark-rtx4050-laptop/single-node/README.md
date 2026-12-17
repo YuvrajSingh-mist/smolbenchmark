@@ -104,7 +104,6 @@ This harness adds **local patches** so specific community **EXL3-4bpw** packs us
 | **P1 — U16 trellis** | `exllamav3/loader/safetensors.py` → `convert_dtype` | **`lfm2.5-2.6b`** (0xzknw EXL3): `ValueError: Unknown dtype U16`, or after load `AssertionError: trellis is wrong datatype` |
 | **P2 — list `alt_key`** | `exllamav3/modules/linear.py` → `Linear.load()` | **`ling-3.0-tiny-7.9b-a1.3b`** (gated-delta EXL3): `TypeError: can only concatenate list (not "str") to list` in `load_exl3` |
 | **P3 — tokenizers pin** | Tabby venv via `uv pip` in `engines/exllamav3.sh` | Any model if venv has **tokenizers 1.x**: Tabby crashes at load with `AttributeError: ... no_truncation` |
-| **P4 — git URL** | `engines/exllamav3.sh` optional `EXLLAMAV3_GIT=1` | Wrong remote `turboderp/exllamav3` 404s; correct org is **`turboderp-org/exllamav3`** |
 
 #### What each patch does
 
@@ -112,18 +111,15 @@ This harness adds **local patches** so specific community **EXL3-4bpw** packs us
 
 **P2 (`alt_key` list):** Some layers register **`alt_key` as a list of checkpoint prefixes**. Upstream does `keys += [self.alt_key]`, so `load_exl3` receives a list and `key + ".trellis"` blows up. The patch expands lists: `keys += self.alt_key` when `isinstance(..., list)`.
 
-**P3 (tokenizers):** Tabby’s stack targets **`tokenizers>=0.21`**. An optional `git+` exllamav3 install can pull **tokenizers 1.0**, which removed **`no_truncation()`** still called by exllamav3 1.7.x. Preflight pins **`tokenizers>=0.21.0,<0.22.0`**.
-
-**P4 (git, optional):** With `EXLLAMAV3_GIT=1`, the harness tries `uv pip install "exllamav3 @ git+https://github.com/turboderp-org/exllamav3.git"`. That can compile for hours and may still not fix P1/P2 until upstream merges them. For this laptop sweep, **`EXLLAMAV3_GIT=0`** + P1/P2 is the supported path.
+**P3 (tokenizers):** Preflight pins **`tokenizers>=0.21.0,<0.22.0`** so Tabby stays compatible with exllamav3 1.7.x (`no_truncation()`).
 
 #### When patches run
 
 During `benchmark.sh` preflight, `ensure_tabbyapi` (`engines/exllamav3.sh`):
 
-1. Installs or verifies Tabby `.[cu12]` + importable `exllamav3_ext`
+1. Installs or verifies Tabby `.[cu12]` + importable `exllamav3_ext` (prebuilt wheel from **`turboderp-org/exllamav3`**, not bare PyPI JIT)
 2. Applies **P3** (tokenizers pin)
-3. Optionally **P4** if `EXLLAMAV3_GIT=1`
-4. Runs **P1 + P2** if `EXLLAMAV3_PATCH_TABBY=1` (default)
+3. Runs **P1 + P2** via `patch_tabby_exllamav3.py` when that file is present
 
 Manual re-apply after reinstalling the Tabby venv:
 
@@ -131,26 +127,13 @@ Manual re-apply after reinstalling the Tabby venv:
 ~/tabbyAPI/venv/bin/python patch_tabby_exllamav3.py ~/tabbyAPI/venv/bin/python
 ```
 
-Logs: `/tmp/exllama_patch.log`, `/tmp/exllama_git_upgrade.log`, `/tmp/exllama_import.log`.
+Logs: `/tmp/exllama_patch.log`, `/tmp/exllama_import.log`.
 
-#### Environment flags
+Optional paths: `TABBYAPI_DIR` (`~/tabbyAPI`), `EXL3_DIR` (`~/exl3-models`).
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `EXLLAMAV3_PATCH_TABBY` | `1` | Run `patch_tabby_exllamav3.py` (P1, P2) |
-| `EXLLAMAV3_GIT` | `1` | Try git upgrade from `turboderp-org/exllamav3` (P4); set **`0`** for wheel-only |
-| `TABBYAPI_DIR` | `~/tabbyAPI` | Tabby clone + venv |
-| `EXL3_DIR` | `~/exl3-models` | Local EXL3 pack roots (`$EXL3_DIR/<model-name>/`) |
+Gap cells: `bash benchmark.sh --backend <backend> --resume <artifact-dir> --only <substring>`.
 
-Resume gap-fill for the two patched models (substring `--only`):
-
-```bash
-export EXLLAMAV3_GIT=0
-bash benchmark.sh --backend exllamav3 --suite gpu --skip-build --resume artifacts/rtx4050-gpu-… --only lfm2.5-2.6b
-bash benchmark.sh --backend exllamav3 --suite gpu --skip-build --resume artifacts/rtx4050-gpu-… --only ling
-```
-
-`scripts/` under this folder (heartbeat, cooldown queue, finish-gap helpers) and repo-root `tools/` are **local laptop ops only** — not committed to git.
+Repo-root `tools/` and any temporary files under `single-node/scripts/` are **local-only** (not in git). After a full run, `scripts/rtx4050_cleanup_ops.sh <artifact-dir>` deletes one-off queue/finish helpers when **156** Ollama + **72** ExLlama cells are present.
 
 ## Artifact layout
 

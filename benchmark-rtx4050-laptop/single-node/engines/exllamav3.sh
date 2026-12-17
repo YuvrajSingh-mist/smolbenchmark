@@ -150,24 +150,14 @@ ensure_tabbyapi() {
             source "$VENV_DIR/bin/activate"
         fi
     fi
-    # Wheel lags main for new EXL3 dtypes (U16) and Ling gated-delta layouts — upgrade unless disabled.
     if command -v uv &>/dev/null; then
         # tokenizers 1.x removed Tokenizer.no_truncation() that exllamav3 1.7.x still calls
         uv pip install --python "$TABBY_VENV/bin/python" 'tokenizers>=0.21.0,<0.22.0' 2>/dev/null || true
     fi
-    if [ "${EXLLAMAV3_GIT:-1}" = "1" ] && command -v uv &>/dev/null; then
-        export PATH="${HOME}/micromamba/envs/tools/bin:/usr/bin:/bin:${PATH}"
-        log "  Upgrading exllamav3 from GitHub (EXLLAMAV3_GIT=1; needs git + github.com)..."
-        if ! uv pip install --python "$TABBY_VENV/bin/python" -U \
-            "exllamav3 @ git+https://github.com/turboderp-org/exllamav3.git" 2>/tmp/exllama_git_upgrade.log; then
-            log "  WARN: exllamav3 git upgrade failed — see /tmp/exllama_git_upgrade.log (using PyPI wheel)"
-            uv pip install --python "$TABBY_VENV/bin/python" -U exllamav3 2>/dev/null || true
-        fi
-    fi
     if ! "$TABBY_VENV/bin/python" -c "from exllamav3.ext import exllamav3_ext" 2>/tmp/exllama_import.log; then
         return 1
     fi
-    if [ "${EXLLAMAV3_PATCH_TABBY:-1}" = "1" ] && [ -f "$SCRIPT_DIR/patch_tabby_exllamav3.py" ]; then
+    if [ -f "$SCRIPT_DIR/patch_tabby_exllamav3.py" ]; then
         if ! "$TABBY_VENV/bin/python" "$SCRIPT_DIR/patch_tabby_exllamav3.py" "$TABBY_VENV/bin/python" 2>/tmp/exllama_patch.log; then
             log "  WARN: patch_tabby_exllamav3.py failed — see /tmp/exllama_patch.log"
         else
