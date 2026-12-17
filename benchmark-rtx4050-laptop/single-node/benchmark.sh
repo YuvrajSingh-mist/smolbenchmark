@@ -189,7 +189,7 @@ declare -A EXL3_SOURCES=(
     ["lfm2.5-8b-a1b"]="blockblockblock/LFM2.5-8B-A1B-exl3-4.0bpw"
 )
 # Set EXLLAMAV3_FORCE_EXPERIMENTAL=1 to benchmark these before patches land upstream.
-# ensure_tabbyapi applies scripts/patch_tabby_exllamav3.py by default (U16 + Ling alt_key).
+# ensure_tabbyapi applies patch_tabby_exllamav3.py by default (U16 + Ling alt_key).
 declare -A EXL3_EXPERIMENTAL=()
 
 # ── Argument parsing ──────────────────────────────────────────────────────────

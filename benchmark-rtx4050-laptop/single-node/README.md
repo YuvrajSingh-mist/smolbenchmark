@@ -128,7 +128,7 @@ During `benchmark.sh` preflight, `ensure_tabbyapi` (`engines/exllamav3.sh`):
 Manual re-apply after reinstalling the Tabby venv:
 
 ```bash
-~/tabbyAPI/venv/bin/python scripts/patch_tabby_exllamav3.py ~/tabbyAPI/venv/bin/python
+~/tabbyAPI/venv/bin/python patch_tabby_exllamav3.py ~/tabbyAPI/venv/bin/python
 ```
 
 Logs: `/tmp/exllama_patch.log`, `/tmp/exllama_git_upgrade.log`, `/tmp/exllama_import.log`.
@@ -137,7 +137,7 @@ Logs: `/tmp/exllama_patch.log`, `/tmp/exllama_git_upgrade.log`, `/tmp/exllama_im
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EXLLAMAV3_PATCH_TABBY` | `1` | Run `scripts/patch_tabby_exllamav3.py` (P1, P2) |
+| `EXLLAMAV3_PATCH_TABBY` | `1` | Run `patch_tabby_exllamav3.py` (P1, P2) |
 | `EXLLAMAV3_GIT` | `1` | Try git upgrade from `turboderp-org/exllamav3` (P4); set **`0`** for wheel-only |
 | `TABBYAPI_DIR` | `~/tabbyAPI` | Tabby clone + venv |
 | `EXL3_DIR` | `~/exl3-models` | Local EXL3 pack roots (`$EXL3_DIR/<model-name>/`) |
@@ -146,9 +146,11 @@ Resume gap-fill for the two patched models (substring `--only`):
 
 ```bash
 export EXLLAMAV3_GIT=0
-bash scripts/rtx4050_exllama_chain.sh artifacts/rtx4050-gpu-…   # lfm2.5-2.6b then ling
-# or: bash benchmark.sh --backend exllamav3 --resume <dir> --only lfm2.5-2.6b
+bash benchmark.sh --backend exllamav3 --suite gpu --skip-build --resume artifacts/rtx4050-gpu-… --only lfm2.5-2.6b
+bash benchmark.sh --backend exllamav3 --suite gpu --skip-build --resume artifacts/rtx4050-gpu-… --only ling
 ```
+
+`scripts/` under this folder (heartbeat, cooldown queue, finish-gap helpers) and repo-root `tools/` are **local laptop ops only** — not committed to git.
 
 ## Artifact layout
 

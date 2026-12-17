@@ -1,6 +1,24 @@
 # Vendored source trees (llama.cpp clone, blis, etc.)
 benchmark-mobile/llama.cpp/
 benchmark-mobile/blis/
+benchmark-mobile/TinyBench/
+
+# Private leaderboard site (own .git; push to smolbenchmark-leaderboard → Vercel)
+leaderboard-site/
+
+# Local tweet/motion promo (mp4s, posters, record scripts)
+promo/
+
+# Local copy/sync noise
+.smol_copy_failures.log
+
+# One-off ingest / HF helpers and RTX laptop queue scripts (not part of the harness)
+tools/
+benchmark-rtx4050-laptop/single-node/scripts/
+
+# Local-only agent/session notes (never published)
+AGENTS.md
+session-ses_*.md
 
 # Model weights
 *.gguf
@@ -12,12 +30,17 @@ gguf-models/
 # Benchmark artifacts (powermetrics logs, RSS logs, aiperf results, charts)
 artifacts/
 **/artifacts/
+# Keep published blog chart PNGs in git (same as Jetson bonsai)
+!**/artifacts/charts/
+!**/artifacts/charts/**
 
 # # Generated blog posts (published separately; not committed to this repo)
 # BLOG.md
 
 # Python
 venv/
+.venv/
+uv.lock.bak
 __pycache__/
 *.pyc
 *.pyo
