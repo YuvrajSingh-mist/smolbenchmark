@@ -1,13 +1,8 @@
-# Tiny LLM Benchmark — Raspberry Pi 5
+# [DRAFT] Tiny LLM Benchmark — Raspberry Pi 5
 
 Benchmarks non-reasoning small LLMs on Raspberry Pi 5 using llama.cpp and Ollama.
 
-Published write-up: [BLOG.md](./BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/raspberry-pi-5-tiny-llm-benchmark/)  
-Charts: [`artifacts/charts/`](./artifacts/charts/)
-
-## Report
-
-Full experiment write-up with tables and figures lives in [BLOG.md](./BLOG.md). Raw per-cell exports are on Hugging Face ([llamacpp](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-llamacpp), [ollama](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-ollama)).
+Write-up: [BLOG.md](./BLOG.md) (draft) · charts: [`artifacts/charts/`](./artifacts/charts/) · HF: [llamacpp](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-llamacpp), [ollama](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-ollama)
 
 ## Prerequisites
 
@@ -61,7 +56,6 @@ huggingface-cli login   # required for gated models (Llama-3.2, Gemma 3)
 
 Models are downloaded automatically on first run if the GGUF is missing from `~/gguf-models/`.
 
----
 
 ## Reproducibility: clock locking
 
@@ -110,7 +104,6 @@ vcgencmd measure_clock arm                                   # ~2400000000
 vcgencmd get_throttled                                       # 0x0 after clean reboot
 ```
 
----
 
 ## llama.cpp build with BLIS
 
@@ -142,7 +135,6 @@ cmake --build build --config Release -j4
 - `GGML_BLAS_VENDOR=FLAME` — selects BLIS over OpenBLAS
 - `GGML_NATIVE=ON` — compiles with `-march=native`, enabling NEON/SVE for the A76 cores
 
----
 
 ## Thread environment variables
 
@@ -164,7 +156,6 @@ export LLAMA_ARG_THREADS=4
 
 Without the first three, external BLAS/OMP libraries each spawn their own thread pools on top of ggml's, saturating the 4-core CPU and degrading throughput.
 
----
 
 
 ## Running the benchmark
@@ -180,7 +171,6 @@ bash benchmark-raspberrypi5/benchmark_all_cpu.sh --resume DIR      # resume inte
 
 Results are written to `artifacts/blog-all-YYYYMMDD-HHMM/`.
 
----
 
 ## Power measurement
 

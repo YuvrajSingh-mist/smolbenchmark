@@ -1,4 +1,4 @@
-# RTX 4050 Laptop (6 GB VRAM) — Single-Node Benchmark
+# [DRAFT] RTX 4050 Laptop (6 GB VRAM) — Single-Node Benchmark
 
 **GPU suite report:** [BLOG.md](./BLOG.md) · [charts](./artifacts/charts/) · latest run [`artifacts/rtx4050-gpu-20261216-0318/report.md`](artifacts/rtx4050-gpu-20261216-0318/report.md)
 

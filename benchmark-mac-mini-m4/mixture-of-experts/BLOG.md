@@ -3,7 +3,6 @@ title: 'Tiny MoE LLM Benchmark: Mac Mini M4 16GB'
 date: 2026-07-17
 permalink: /posts/mac-mini-m4-moe-benchmark/
 author_profile: false
-published: false
 excerpt: "6 small MoE/hybrid LLMs benchmarked on a Mac Mini M4 16GB: llama.cpp Metal vs MLX-LM. SmallThinker-4B-A0.6B hits 130 tok/s at short context; LFM2.5-8B-A1B leads at the 30k-token canonical cell."
 header:
   image: /images/blogs/mac-mini-m4-moe-benchmark/preview.png

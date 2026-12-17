@@ -1,4 +1,4 @@
-# Mac Mini M4 LLM Benchmark
+# [DRAFT] Mac Mini M4 LLM Benchmark
 
 Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini M4 (16 GB unified memory). Measures tok/s, TTFT, ITL, and tok/J (tokens per joule) across llama.cpp (Metal), Ollama, and MLX-LM.
 
@@ -9,7 +9,6 @@ Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini
 | Dense / non-reasoning | [BLOG.md](./non-reasoning-models/BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-non-reasoning-benchmark/) | [`non-reasoning-models/artifacts/charts/`](./non-reasoning-models/artifacts/charts/) |
 | Mixture-of-Experts | [BLOG.md](./mixture-of-experts/BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/) | [`mixture-of-experts/artifacts/charts/`](./mixture-of-experts/artifacts/charts/) |
 
----
 
 ## Table of Contents
 
@@ -21,7 +20,6 @@ Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini
   - [Arguments](#arguments)
 - [Output](#output)
 
----
 
 ## Hardware
 
@@ -33,7 +31,6 @@ Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini
 | Storage | NVMe SSD |
 | OS | macOS Sequoia |
 
----
 
 ## Models
 
@@ -54,7 +51,6 @@ All models are dense (no MoE), Q4_K_M quantization, context 6144 tokens.
 
 Models excluded: anything < 2B (not representative), MoE architectures (Granite 4.0 Tiny is MoE), Gemma 4 (smallest dense variant is 31B, ~17 GB at Q4_K_M — exceeds 16 GB).
 
----
 
 ## Metrics
 
@@ -81,7 +77,6 @@ Models excluded: anything < 2B (not representative), MoE architectures (Granite 
 
 15 combos per model × 10 models × 20 requests per combo. Context window fixed at 6144 tokens (max prompt 4096 + max gen 1024 + 1024 headroom).
 
----
 
 ## Installation & Setup
 
@@ -188,7 +183,6 @@ Verify:
 # should print 0.11.0 or later
 ```
 
----
 
 ## Running Benchmarks
 
@@ -217,7 +211,6 @@ bash benchmark_non_reasoning.sh --backend mlxlm --stream
 
 ### Arguments
 
----
 
 #### `--backend <llamacpp|mlxlm>`
 
@@ -230,7 +223,6 @@ bash benchmark_non_reasoning.sh --backend llamacpp   # GGUF via llama.cpp (defau
 bash benchmark_non_reasoning.sh --backend mlxlm      # MLX 4-bit via mlx-lm
 ```
 
----
 
 #### `--reqs <N>`
 
@@ -238,7 +230,6 @@ bash benchmark_non_reasoning.sh --backend mlxlm      # MLX 4-bit via mlx-lm
 
 Number of requests per combo (prompt_len × gen_len cell).
 
----
 
 #### `--only <model-name>`
 
@@ -246,7 +237,6 @@ Number of requests per combo (prompt_len × gen_len cell).
 
 Run a single model by substring match. Example: `--only qwen3-8b`
 
----
 
 #### `--resume <dir>`
 
@@ -258,25 +248,21 @@ bash benchmark_non_reasoning.sh \
   --reqs 20
 ```
 
----
 
 #### `--skip-download`
 
 Skip the HuggingFace model download check. Use when all GGUFs are already present.
 
----
 
 #### `--skip-smoke`
 
 Skip the per-model smoke test (saves ~1 min per model, removes early-failure detection).
 
----
 
 #### `--no-power`
 
 Skip `powermetrics` entirely. No sudo required. Power and tok/J columns will be empty in the report.
 
----
 
 #### `--stream`
 
@@ -286,13 +272,11 @@ Download one model, benchmark all of its combos, delete it, then move to the nex
 bash benchmark_non_reasoning.sh --backend mlxlm --stream
 ```
 
----
 
 #### `--dry-run`
 
 Print the full model/combo list without executing anything.
 
----
 
 ## Output
 

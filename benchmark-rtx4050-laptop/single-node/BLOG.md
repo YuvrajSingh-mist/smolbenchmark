@@ -3,7 +3,6 @@ title: 'GPU Suite Benchmark: NVIDIA RTX 4050 Laptop 6 GB'
 date: 2026-12-16
 permalink: /posts/rtx4050-laptop-gpu-suite-benchmark/
 author_profile: false
-published: false
 excerpt: "Thirteen small open models on a 6 GB RTX 4050 laptop under llama.cpp, Ollama v0.40.22, and ExLlamaV3. Ternary-Bonsai-2-2B hits 142 tok/s at the long cell; GGUF backends track within ~3% except Granite-4.1-3B on Ollama at 30K context."
 tags:
   - NVIDIA
