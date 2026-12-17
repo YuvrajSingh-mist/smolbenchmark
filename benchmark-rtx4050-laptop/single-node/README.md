@@ -95,41 +95,9 @@ export EXL3_DIR=$HOME/exl3-models
 
 Official Tabby path: install **TabbyAPI** with `pip install -U ".[cu12]"`, which pulls a **prebuilt** `exllamav3` wheel from **`https://github.com/turboderp-org/exllamav3`** (not the old `turboderp/exllamav3` name). Do **not** `pip install exllamav3` from bare PyPI — that ships sources and triggers a long CUDA JIT.
 
-**Official ExLlama rows** use only models in `EXL3_SOURCES` on **unmodified exllamav3 1.7.x** (plus **P3** tokenizers pin). Target **48** cells (**5** models × **12** combos). Packs that need wheel hacks (LFM2.5-2.6B U16 trellis, Ling gated-delta) are listed in **`SKIPPED.md`** and must **not** go to the leaderboard.
+**Official ExLlama rows** use only models in `EXL3_SOURCES` on **stock exllamav3 1.7.x** (no wheel edits). Preflight pins **`tokenizers>=0.21.0,<0.22.0`** in the Tabby venv so exllamav3 1.7.x can call `no_truncation()`. Models with no stock-loader pack (LFM2.5-2.6B U16 trellis, Ling EXL3) are in **`SKIPPED.md`** — do not publish them to the leaderboard or HF.
 
-Optional **`EXLLAMAV3_TABBY_PATCHES=1`** applies **`patch_tabby_exllamav3.py`** (P1/P2) for **local experiments only** — results are not published.
-
-#### Patch summary
-
-| ID | Where | Models / symptom |
-|---|---|---|
-| **P1 — U16 trellis** | `exllamav3/loader/safetensors.py` → `convert_dtype` | **`lfm2.5-2.6b`** (0xzknw EXL3): `ValueError: Unknown dtype U16`, or after load `AssertionError: trellis is wrong datatype` |
-| **P2 — list `alt_key`** | `exllamav3/modules/linear.py` → `Linear.load()` | **`ling-3.0-tiny-7.9b-a1.3b`** (gated-delta EXL3): `TypeError: can only concatenate list (not "str") to list` in `load_exl3` |
-| **P3 — tokenizers pin** | Tabby venv via `uv pip` in `engines/exllamav3.sh` | Any model if venv has **tokenizers 1.x**: Tabby crashes at load with `AttributeError: ... no_truncation` |
-
-#### What each patch does
-
-**P1 (U16):** Some EXL3 trellis tensors are stored with safetensors dtype tag **`U16`**. Wheel `convert_dtype` only knows through **`U8`**, so load fails with `Unknown dtype U16`. After adding a mapper, **`LinearEXL3` still asserts `trellis.dtype == torch.int16`** (mapping to `uint16` fails that assert). The patch registers **`U16 → (torch.int16, np.int16, 2)`**: the file is read as 2-byte elements into an **`int16` tensor** — **same bits on disk, signed interpretation** for the existing CUDA path. That is **not** a numeric unsigned→signed conversion in Python; it is **bit reinterpretation** to match what exllamav3 1.7.x already expects. Drop this when upstream ships an official U16/trellis loader.
-
-**P2 (`alt_key` list):** Some layers register **`alt_key` as a list of checkpoint prefixes**. Upstream does `keys += [self.alt_key]`, so `load_exl3` receives a list and `key + ".trellis"` blows up. The patch expands lists: `keys += self.alt_key` when `isinstance(..., list)`. This is enough for **load** on Ling’s EXL3 pack, but **not** for a full benchmark: on exllamav3 **1.7.4** (and current `master`, same `reconstruct.cu`), Tabby still dies in **`reconstruct_hgemm`** with `reconstruct slice exceeds packed tensor bounds` — a **pack/layout vs kernel** mismatch on **`BailingMoeV3ForCausalLM`**, not fixed upstream yet. Ling is **omitted from `EXL3_SOURCES`** until turboderp or 0xzknw ship a compatible pack/wheel.
-
-**P3 (tokenizers):** Preflight pins **`tokenizers>=0.21.0,<0.22.0`** so Tabby stays compatible with exllamav3 1.7.x (`no_truncation()`).
-
-#### When patches run
-
-During `benchmark.sh` preflight, `ensure_tabbyapi` (`engines/exllamav3.sh`):
-
-1. Installs or verifies Tabby `.[cu12]` + importable `exllamav3_ext` (prebuilt wheel from **`turboderp-org/exllamav3`**, not bare PyPI JIT)
-2. Applies **P3** (tokenizers pin)
-3. Runs **P1 + P2** only when **`EXLLAMAV3_TABBY_PATCHES=1`** (not used for the official 48-cell sweep)
-
-Manual re-apply after reinstalling the Tabby venv:
-
-```bash
-~/tabbyAPI/venv/bin/python patch_tabby_exllamav3.py ~/tabbyAPI/venv/bin/python
-```
-
-Logs: `/tmp/exllama_patch.log`, `/tmp/exllama_import.log`.
+During `benchmark.sh` preflight, `ensure_tabbyapi` (`engines/exllamav3.sh`) installs Tabby `.[cu12]`, verifies `exllamav3_ext`, and applies the tokenizers pin. Log: `/tmp/exllama_import.log`.
 
 Optional paths: `TABBYAPI_DIR` (`~/tabbyAPI`), `EXL3_DIR` (`~/exl3-models`).
 

@@ -4,17 +4,16 @@
 
 - **Run:** `artifacts/rtx4050-gpu-20261216-0318` (experimental cells may still exist on disk)
 - **Harness:** **not** in `EXL3_SOURCES` — official ExLlama sweep is **stock exllamav3 1.7.4** only (plus tokenizers pin)
-- **Pack:** `0xzknw/LFM2.5-2.6B-EXL3-4bpw` — trellis tensors tagged **`U16`**; wheel has no `convert_dtype` for `U16` without `patch_tabby_exllamav3.py` **P1** (bit-reinterpret to `int16`)
-- **Publish policy:** **do not** ingest these cells to the leaderboard or HF “official” ExLlama dataset — upstream has not validated the loader path; tok/s is not certified fair vs other backends
-- **Re-enable when:** turboderp-org/exllamav3 ships official U16/trellis support **or** 0xzknw re-exports trellis as `I16`
-- **Optional local rerun:** map pack under `$EXL3_DIR`, set `EXLLAMAV3_TABBY_PATCHES=1`, run `patch_tabby_exllamav3.py`, then `--only lfm2.5-2.6b`
+- **Pack:** `0xzknw/LFM2.5-2.6B-EXL3-4bpw` — trellis tensors tagged **`U16`**; stock exllamav3 1.7.4 loader does not support this dtype (see upstream / pack author)
+- **Publish policy:** **do not** ingest experimental cells from this run to the leaderboard or HF — harness does not ship loader hacks
+- **Re-enable when:** turboderp-org/exllamav3 or 0xzknw ship a stock-loadable pack
 
 ## ling-3.0-tiny-7.9b-a1.3b (suite=gpu, family=moe, backend=exllamav3)
 
 - **Run:** `artifacts/rtx4050-gpu-20261216-0318`
 - **Result:** **0/12** ExLlama cells (Ollama + llama.cpp complete for this model)
 - **Pack:** `0xzknw/Ling-3.0-tiny-EXL3-4bpw` → `BailingMoeV3ForCausalLM`
-- **Load:** `patch_tabby_exllamav3.py` (P2 `alt_key` list) required; Tabby can start
+- **Load:** community packs need loader fixes Tabby does not ship; Tabby may start only after manual wheel edits (not supported here)
 - **Fail:** inference / smoke — `RuntimeError: reconstruct slice exceeds packed tensor bounds` in `reconstruct_hgemm` (`exl3.py` → `reconstruct.cu`)
 - **Upstream:** **No newer fix** — compared **v1.7.4** vs **`master`** (Dec 2026): `reconstruct.cu`, `gated_delta_net.py`, `bailing_hybrid.py`, `exl3.py` **unchanged**; latest release still **v1.7.4**; no matching GitHub issues for this pack error. Merged [exllamav3#419](https://github.com/turboderp-org/exllamav3/pull/419) covers Ling **Flash** arch, not this EXL3 quant path.
 - **Harness:** Ling removed from `EXL3_SOURCES` (ExLlama row N/A on leaderboard until a compatible pack/wheel exists)
