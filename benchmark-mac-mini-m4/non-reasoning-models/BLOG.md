@@ -3,6 +3,7 @@ title: 'Dense LLM Benchmark: Mac Mini M4 16GB'
 date: 2026-10-08
 permalink: /posts/mac-mini-m4-non-reasoning-benchmark/
 author_profile: false
+published: false
 excerpt: "8 dense instruction-tuned LLMs on a Mac Mini M4 16GB across llama.cpp, Ollama, and MLX-LM. Qwen3-4B holds ~30–37 tok/s with near-full generations; MLX-LM wins tok/J on the shared models."
 header:
   image: /images/blogs/mac-mini-m4-non-reasoning-benchmark/preview.png

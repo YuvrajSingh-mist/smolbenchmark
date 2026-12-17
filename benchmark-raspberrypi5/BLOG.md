@@ -3,6 +3,7 @@ title: 'Tiny LLM Benchmark: Raspberry Pi 5'
 date: 2026-07-14
 permalink: /posts/raspberry-pi-5-tiny-llm-benchmark/
 author_profile: false
+published: false
 excerpt: "8 small dense LLMs on a Raspberry Pi 5 under llama.cpp and Ollama. LFM2.5-350M leads the long cell at 7.45 tok/s; llama.cpp is ~1.7–2.4× faster than Ollama where both have ≥18 valid requests."
 header:
   image: /images/blogs/raspberry-pi-5-tiny-llm-benchmark/preview.png
