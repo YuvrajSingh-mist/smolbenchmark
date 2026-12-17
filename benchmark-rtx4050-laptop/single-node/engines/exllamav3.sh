@@ -157,7 +157,7 @@ ensure_tabbyapi() {
     if ! "$TABBY_VENV/bin/python" -c "from exllamav3.ext import exllamav3_ext" 2>/tmp/exllama_import.log; then
         return 1
     fi
-    if [ -f "$SCRIPT_DIR/patch_tabby_exllamav3.py" ]; then
+    if [ "${EXLLAMAV3_TABBY_PATCHES:-0}" = "1" ] && [ -f "$SCRIPT_DIR/patch_tabby_exllamav3.py" ]; then
         if ! "$TABBY_VENV/bin/python" "$SCRIPT_DIR/patch_tabby_exllamav3.py" "$TABBY_VENV/bin/python" 2>/tmp/exllama_patch.log; then
             log "  WARN: patch_tabby_exllamav3.py failed — see /tmp/exllama_patch.log"
         else

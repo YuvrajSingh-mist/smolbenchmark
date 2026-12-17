@@ -95,7 +95,9 @@ export EXL3_DIR=$HOME/exl3-models
 
 Official Tabby path: install **TabbyAPI** with `pip install -U ".[cu12]"`, which pulls a **prebuilt** `exllamav3` wheel from **`https://github.com/turboderp-org/exllamav3`** (not the old `turboderp/exllamav3` name). Do **not** `pip install exllamav3` from bare PyPI — that ships sources and triggers a long CUDA JIT.
 
-This harness adds **local patches** so specific community **EXL3-4bpw** packs used in `EXL3_SOURCES` can load on wheel **1.7.x**. Upstream `master` did not yet include equivalent fixes when these were written; treat patches as **benchmark continuity only**, not a production recommendation.
+**Official ExLlama rows** use only models in `EXL3_SOURCES` on **unmodified exllamav3 1.7.x** (plus **P3** tokenizers pin). Target **48** cells (**5** models × **12** combos). Packs that need wheel hacks (LFM2.5-2.6B U16 trellis, Ling gated-delta) are listed in **`SKIPPED.md`** and must **not** go to the leaderboard.
+
+Optional **`EXLLAMAV3_TABBY_PATCHES=1`** applies **`patch_tabby_exllamav3.py`** (P1/P2) for **local experiments only** — results are not published.
 
 #### Patch summary
 
@@ -119,7 +121,7 @@ During `benchmark.sh` preflight, `ensure_tabbyapi` (`engines/exllamav3.sh`):
 
 1. Installs or verifies Tabby `.[cu12]` + importable `exllamav3_ext` (prebuilt wheel from **`turboderp-org/exllamav3`**, not bare PyPI JIT)
 2. Applies **P3** (tokenizers pin)
-3. Runs **P1 + P2** via `patch_tabby_exllamav3.py` when that file is present
+3. Runs **P1 + P2** only when **`EXLLAMAV3_TABBY_PATCHES=1`** (not used for the official 48-cell sweep)
 
 Manual re-apply after reinstalling the Tabby venv:
 
@@ -133,9 +135,9 @@ Optional paths: `TABBYAPI_DIR` (`~/tabbyAPI`), `EXL3_DIR` (`~/exl3-models`).
 
 Gap cells: `bash benchmark.sh --backend <backend> --resume <artifact-dir> --only <substring>`.
 
-ExLlama sweep target is **60** cells (**5** mapped EXL3 models × **12** combos); Ling has no working public EXL3 row.
+ExLlama **publishable** target is **48** cells (**5** models in `EXL3_SOURCES` × **12** combos). Ling and LFM2.5-2.6B ExLlama are out of scope (see **`SKIPPED.md`**). Artifact dirs may still contain extra experimental `exllamav3/` trees — exclude them from HF/leaderboard ingest.
 
-Repo-root `tools/` and any temporary files under `single-node/scripts/` are **local-only** (not in git). After a full run, `scripts/rtx4050_cleanup_ops.sh <artifact-dir>` deletes one-off queue/finish helpers when **156** Ollama + **60** ExLlama cells are present.
+Repo-root `tools/` and any temporary files under `single-node/scripts/` are **local-only** (not in git). After a full run, `scripts/rtx4050_cleanup_ops.sh <artifact-dir>` deletes one-off queue/finish helpers when **156** Ollama + **48** publishable ExLlama cells are present.
 
 ## Artifact layout
 

@@ -6,6 +6,15 @@ Usage: python3 generate_report.py <base_dir>
 import sys, json, os, glob, statistics
 from datetime import datetime
 
+# Must stay aligned with EXL3_SOURCES in benchmark.sh (+ ingest_rtx4050_leaderboard.py).
+EXL3_PUBLISH_MODELS = frozenset({
+    "lfm3-1.7b",
+    "qwen3.5-4b",
+    "qwen3.5-2b",
+    "trinity-nano",
+    "lfm2.5-8b-a1b",
+})
+
 def load_nvidia_smi(log_path):
     rows = []
     if not os.path.exists(log_path):
@@ -144,6 +153,28 @@ def main(base_dir):
         f"(else falls back to median of full nvidia-smi window)._",
         "",
     ]
+
+    exl = [c for c in cells if c.get("backend") == "exllamav3"]
+    if exl:
+        pub = [c for c in exl if c.get("model") in EXL3_PUBLISH_MODELS]
+        held = [c for c in exl if c.get("model") not in EXL3_PUBLISH_MODELS]
+        lines += [
+            "## ExLlamaV3 — leaderboard eligibility",
+            "",
+            f"- **Publishable (stock wheel):** {len(pub)} cells — models in `EXL3_SOURCES` "
+            f"({', '.join(sorted(EXL3_PUBLISH_MODELS))})",
+        ]
+        if held:
+            by_model = {}
+            for c in held:
+                by_model.setdefault(c.get("model", "?"), 0)
+                by_model[c["model"]] += 1
+            detail = ", ".join(f"`{m}` ({n})" for m, n in sorted(by_model.items()))
+            lines += [
+                f"- **Not for leaderboard / HF official ExLlama:** {len(held)} cells — {detail}. "
+                "See `SKIPPED.md` (patched loader or broken pack).",
+            ]
+        lines.append("")
 
     with open(report_path, "w") as out:
         out.write("\n".join(lines) + "\n")

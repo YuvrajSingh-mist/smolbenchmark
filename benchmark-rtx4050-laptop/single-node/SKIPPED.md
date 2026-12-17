@@ -1,5 +1,14 @@
 # Skipped / failed models — follow up later
 
+## lfm2.5-2.6b (suite=gpu, family=non-reasoning, backend=exllamav3)
+
+- **Run:** `artifacts/rtx4050-gpu-20261216-0318` (experimental cells may still exist on disk)
+- **Harness:** **not** in `EXL3_SOURCES` — official ExLlama sweep is **stock exllamav3 1.7.4** only (plus tokenizers pin)
+- **Pack:** `0xzknw/LFM2.5-2.6B-EXL3-4bpw` — trellis tensors tagged **`U16`**; wheel has no `convert_dtype` for `U16` without `patch_tabby_exllamav3.py` **P1** (bit-reinterpret to `int16`)
+- **Publish policy:** **do not** ingest these cells to the leaderboard or HF “official” ExLlama dataset — upstream has not validated the loader path; tok/s is not certified fair vs other backends
+- **Re-enable when:** turboderp-org/exllamav3 ships official U16/trellis support **or** 0xzknw re-exports trellis as `I16`
+- **Optional local rerun:** map pack under `$EXL3_DIR`, set `EXLLAMAV3_TABBY_PATCHES=1`, run `patch_tabby_exllamav3.py`, then `--only lfm2.5-2.6b`
+
 ## ling-3.0-tiny-7.9b-a1.3b (suite=gpu, family=moe, backend=exllamav3)
 
 - **Run:** `artifacts/rtx4050-gpu-20261216-0318`

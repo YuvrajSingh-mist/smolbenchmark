@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Idempotent patches for Tabby's exllamav3 wheel until upstream catches up.
+"""Optional wheel patches for local EXL3 experiments (not used in official 48-cell sweep).
 
-- U16 trellis in some 0xzknw EXL3 packs (LFM2.5-2.6B)
-- Ling gated-delta layers pass alt_key as list; Linear.load() must flatten
+Set EXLLAMAV3_TABBY_PATCHES=1 before benchmark preflight. Do not publish results that depend on:
+
+- P1 — U16 trellis in 0xzknw LFM2.5-2.6B EXL3
+- P2 — list alt_key for Ling EXL3 (forward still broken on 1.7.4)
 """
 from __future__ import annotations
 

@@ -181,15 +181,14 @@ declare -A GGUF_SOURCES=(
 # Mellum Padra-native K4 — not Tabby-compatible) are skipped for exllamav3.
 declare -A EXL3_SOURCES=(
     ["lfm3-1.7b"]="0xzknw/LFM3-1.7B-EXL3-4bpw"
-    ["lfm2.5-2.6b"]="0xzknw/LFM2.5-2.6B-EXL3-4bpw"
     ["qwen3.5-4b"]="UnstableLlama/Qwen3.5-4B-exl3-4.00bpw"
     ["qwen3.5-2b"]="UnstableLlama/Qwen3.5-2B-exl3-4.00bpw"
     ["trinity-nano"]="alpindale/Trinity-Nano-Preview-exl3-4.0bpw"
-    # Ling EXL3 skipped — 0xzknw pack loads on 1.7.4 with patch_tabby_exllamav3.py (alt_key)
-    # but forward fails: reconstruct slice exceeds packed tensor bounds (BailingMoeV3 / gated-delta).
-    # No fix in turboderp-org/exllamav3 master beyond v1.7.4 (reconstruct.cu identical). See SKIPPED.md.
+    # lfm2.5-2.6b: 0xzknw pack needs local P1 (U16 trellis) — not leaderboard-eligible. See SKIPPED.md.
+    # Ling EXL3 skipped — P2 load only; forward fails reconstruct bounds. See SKIPPED.md.
     ["lfm2.5-8b-a1b"]="blockblockblock/LFM2.5-8B-A1B-exl3-4.0bpw"
 )
+# Leaderboard / HF ExLlama ingest must match EXL3_SOURCES only (48 cells = 5 models × 12 combos).
 # ── Argument parsing ──────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
     case "$1" in
