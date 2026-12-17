@@ -124,7 +124,7 @@ EXL3_QUANT="EXL3-4bpw"
 # ── Model table: name|suite|family|quant|ngl|gguf_path|tokenizer|ctx_size ─────
 # suite:
 #   gpu    = fits purely on GPU / RTX 4050 6 GB VRAM (-ngl 99)
-#   hybrid = MoE models using GPU VRAM + 8 GB free system RAM (partial -ngl offload)
+#   hybrid = MoE only: partial -ngl (GPU layers + CPU/RAM offload). Not ternary/dense.
 # family (artifact subfolder under <backend>/):
 #   non-reasoning = dense instruct; optional thinking disabled for this sweep
 #   moe           = sparse / hybrid-MoE architectures
@@ -148,9 +148,10 @@ declare -a MODELS=(
     "ternary-bonsai-2-9b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-9B-Q2_0.gguf|Qwen/Qwen3.5-9B|40960"
     "ternary-bonsai-2-4b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-4B-Q2_0.gguf|Qwen/Qwen3.5-4B|40960"
     "ternary-bonsai-2-2b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-2B-Q2_0.gguf|Qwen/Qwen3.5-2B|40960"
-    "ternary-bonsai-2.5-27b|hybrid|ternary|$TERNARY_QUANT|32|$GGUF_DIR/Ternary-Bonsai-2.5-27B-Q2_0.gguf|Qwen/Qwen3.8-27B|40960"
+    # 27B ternary: partial -ngl on GPU suite (does not fit 6 GB @ -ngl 99); not hybrid MoE.
+    "ternary-bonsai-2.5-27b|gpu|ternary|$TERNARY_QUANT|32|$GGUF_DIR/Ternary-Bonsai-2.5-27B-Q2_0.gguf|Qwen/Qwen3.8-27B|40960"
 
-    # ── moe — hybrid — all Q4_K_M ─────────────────────────────────────────────
+    # ── moe — hybrid (partial -ngl) — all Q4_K_M ──────────────────────────────
     "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|22|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|40960"
     "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|16|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|40960"
 )
@@ -251,6 +252,19 @@ for entry in "${MODELS[@]}"; do
     MODEL_TOKENIZERS+=("$_t")
     MODEL_CTX_SIZES+=("${_c:-$CONTEXT_SIZE}")
 done
+
+# --suite hybrid = MoE partial -ngl only (GPU VRAM + CPU/RAM for experts), not ternary/dense.
+model_in_suite_filter() {
+    local idx="$1"
+    if [ "$SUITE_FILTER" = "all" ]; then
+        return 0
+    fi
+    [ "${MODEL_SUITES[$idx]}" = "$SUITE_FILTER" ] || return 1
+    if [ "$SUITE_FILTER" = "hybrid" ] && [ "${MODEL_FAMILIES[$idx]}" != "moe" ]; then
+        return 1
+    fi
+    return 0
+}
 
 BACKENDS_TO_RUN=()
 # shellcheck disable=SC2207
@@ -369,7 +383,7 @@ if [ "$NEED_LLAMACPP" = 1 ] || [ "$NEED_OLLAMA" = 1 ]; then
     banner "Pre-flight: checking / downloading missing GGUFs"
     mkdir -p "$GGUF_DIR"
     for i in "${!MODEL_NAMES[@]}"; do
-        [ "$SUITE_FILTER" != "all" ] && [ "${MODEL_SUITES[$i]}" != "$SUITE_FILTER" ] && continue
+        model_in_suite_filter "$i" || continue
         [[ -n "$ONLY_MODEL" && "${MODEL_NAMES[$i],,}" != *"${ONLY_MODEL,,}"* ]] && continue
         local_name=$(basename "${MODEL_PATHS[$i]}")
         if [ -f "$GGUF_DIR/$local_name" ]; then
@@ -402,7 +416,7 @@ if [ "$NEED_EXL3" = 1 ]; then
     banner "Pre-flight: checking / downloading EXL3 packs"
     mkdir -p "$EXL3_DIR"
     for i in "${!MODEL_NAMES[@]}"; do
-        [ "$SUITE_FILTER" != "all" ] && [ "${MODEL_SUITES[$i]}" != "$SUITE_FILTER" ] && continue
+        model_in_suite_filter "$i" || continue
         [[ -n "$ONLY_MODEL" && "${MODEL_NAMES[$i],,}" != *"${ONLY_MODEL,,}"* ]] && continue
         name="${MODEL_NAMES[$i]}"
         dest=$(exl3_model_dir "$name")
@@ -486,7 +500,7 @@ for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
         MODEL_TOKENIZER="${MODEL_TOKENIZERS[$i]}"
         MODEL_CTX_SIZE="${MODEL_CTX_SIZES[$i]}"
 
-        [ "$SUITE_FILTER" != "all" ] && [ "$MODEL_SUITE" != "$SUITE_FILTER" ] && continue
+        model_in_suite_filter "$i" || continue
         [[ -n "$ONLY_MODEL" && "${MODEL_NAME,,}" != *"${ONLY_MODEL,,}"* ]] && continue
 
         # ExLlama always reports EXL3-4bpw (fair match to GGUF Q4_K_M)
