@@ -1,5 +1,16 @@
 # Skipped / failed models — follow up later
 
+## ling-3.0-tiny-7.9b-a1.3b (suite=gpu, family=moe, backend=exllamav3)
+
+- **Run:** `artifacts/rtx4050-gpu-20261216-0318`
+- **Result:** **0/12** ExLlama cells (Ollama + llama.cpp complete for this model)
+- **Pack:** `0xzknw/Ling-3.0-tiny-EXL3-4bpw` → `BailingMoeV3ForCausalLM`
+- **Load:** `patch_tabby_exllamav3.py` (P2 `alt_key` list) required; Tabby can start
+- **Fail:** inference / smoke — `RuntimeError: reconstruct slice exceeds packed tensor bounds` in `reconstruct_hgemm` (`exl3.py` → `reconstruct.cu`)
+- **Upstream:** **No newer fix** — compared **v1.7.4** vs **`master`** (Dec 2026): `reconstruct.cu`, `gated_delta_net.py`, `bailing_hybrid.py`, `exl3.py` **unchanged**; latest release still **v1.7.4**; no matching GitHub issues for this pack error. Merged [exllamav3#419](https://github.com/turboderp-org/exllamav3/pull/419) covers Ling **Flash** arch, not this EXL3 quant path.
+- **Harness:** Ling removed from `EXL3_SOURCES` (ExLlama row N/A on leaderboard until a compatible pack/wheel exists)
+- **Evidence:** `exllamav3/moe/ling-3.0-tiny-7.9b-a1.3b/ling-3.0-tiny-7.9b-a1.3b_server.log`
+
 ## ling-3.0-tiny-7.9b-a1.3b (suite=gpu, family=moe, backend=llamacpp)
 
 - **Run:** `artifacts/rtx4050-gpu-20261216-0318`

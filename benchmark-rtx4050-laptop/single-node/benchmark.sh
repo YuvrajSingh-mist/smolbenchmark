@@ -185,7 +185,9 @@ declare -A EXL3_SOURCES=(
     ["qwen3.5-4b"]="UnstableLlama/Qwen3.5-4B-exl3-4.00bpw"
     ["qwen3.5-2b"]="UnstableLlama/Qwen3.5-2B-exl3-4.00bpw"
     ["trinity-nano"]="alpindale/Trinity-Nano-Preview-exl3-4.0bpw"
-    ["ling-3.0-tiny-7.9b-a1.3b"]="0xzknw/Ling-3.0-tiny-EXL3-4bpw"
+    # Ling EXL3 skipped — 0xzknw pack loads on 1.7.4 with patch_tabby_exllamav3.py (alt_key)
+    # but forward fails: reconstruct slice exceeds packed tensor bounds (BailingMoeV3 / gated-delta).
+    # No fix in turboderp-org/exllamav3 master beyond v1.7.4 (reconstruct.cu identical). See SKIPPED.md.
     ["lfm2.5-8b-a1b"]="blockblockblock/LFM2.5-8B-A1B-exl3-4.0bpw"
 )
 # ── Argument parsing ──────────────────────────────────────────────────────────

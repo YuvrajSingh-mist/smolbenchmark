@@ -107,9 +107,9 @@ This harness adds **local patches** so specific community **EXL3-4bpw** packs us
 
 #### What each patch does
 
-**P1 (U16):** Some EXL3 trellis tensors are stored as safetensors dtype **`U16`**. Wheel `convert_dtype` only knows through **`U8`**, so load fails. `LinearEXL3` also expects trellis as **`torch.int16`**. The patch adds `U16 → (torch.int16, np.int16, 2)` — same 16-bit width, interpreted as signed int16 for the EXL3 kernel.
+**P1 (U16):** Some EXL3 trellis tensors are stored with safetensors dtype tag **`U16`**. Wheel `convert_dtype` only knows through **`U8`**, so load fails with `Unknown dtype U16`. After adding a mapper, **`LinearEXL3` still asserts `trellis.dtype == torch.int16`** (mapping to `uint16` fails that assert). The patch registers **`U16 → (torch.int16, np.int16, 2)`**: the file is read as 2-byte elements into an **`int16` tensor** — **same bits on disk, signed interpretation** for the existing CUDA path. That is **not** a numeric unsigned→signed conversion in Python; it is **bit reinterpretation** to match what exllamav3 1.7.x already expects. Drop this when upstream ships an official U16/trellis loader.
 
-**P2 (`alt_key` list):** Some layers register **`alt_key` as a list of checkpoint prefixes**. Upstream does `keys += [self.alt_key]`, so `load_exl3` receives a list and `key + ".trellis"` blows up. The patch expands lists: `keys += self.alt_key` when `isinstance(..., list)`.
+**P2 (`alt_key` list):** Some layers register **`alt_key` as a list of checkpoint prefixes**. Upstream does `keys += [self.alt_key]`, so `load_exl3` receives a list and `key + ".trellis"` blows up. The patch expands lists: `keys += self.alt_key` when `isinstance(..., list)`. This is enough for **load** on Ling’s EXL3 pack, but **not** for a full benchmark: on exllamav3 **1.7.4** (and current `master`, same `reconstruct.cu`), Tabby still dies in **`reconstruct_hgemm`** with `reconstruct slice exceeds packed tensor bounds` — a **pack/layout vs kernel** mismatch on **`BailingMoeV3ForCausalLM`**, not fixed upstream yet. Ling is **omitted from `EXL3_SOURCES`** until turboderp or 0xzknw ship a compatible pack/wheel.
 
 **P3 (tokenizers):** Preflight pins **`tokenizers>=0.21.0,<0.22.0`** so Tabby stays compatible with exllamav3 1.7.x (`no_truncation()`).
 
@@ -133,7 +133,9 @@ Optional paths: `TABBYAPI_DIR` (`~/tabbyAPI`), `EXL3_DIR` (`~/exl3-models`).
 
 Gap cells: `bash benchmark.sh --backend <backend> --resume <artifact-dir> --only <substring>`.
 
-Repo-root `tools/` and any temporary files under `single-node/scripts/` are **local-only** (not in git). After a full run, `scripts/rtx4050_cleanup_ops.sh <artifact-dir>` deletes one-off queue/finish helpers when **156** Ollama + **72** ExLlama cells are present.
+ExLlama sweep target is **60** cells (**5** mapped EXL3 models × **12** combos); Ling has no working public EXL3 row.
+
+Repo-root `tools/` and any temporary files under `single-node/scripts/` are **local-only** (not in git). After a full run, `scripts/rtx4050_cleanup_ops.sh <artifact-dir>` deletes one-off queue/finish helpers when **156** Ollama + **60** ExLlama cells are present.
 
 ## Artifact layout
 
