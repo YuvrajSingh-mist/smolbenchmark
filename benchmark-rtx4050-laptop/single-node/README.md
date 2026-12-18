@@ -27,7 +27,7 @@ Mid/long-context grid (no 128–2k prompt points). Synthetic fixed-length prompt
 
 **12 combos per model** × **20 requests per combo** × **concurrency 1** = 240 aiperf measurements per model per backend pass.
 
-- **Context window:** `40960` tokens (`-c` / Ollama `num_ctx`) — room for max prompt 30720 + max gen 1024 plus chat-template headroom. Max prompt is **30720** (not 32768) so template overhead and generation still fit.
+- **Context window:** **`32768` max** (`-c` / Ollama `num_ctx`) — largest prompt **30720** + gen **1024** fits in 32k. No server ctx above 32k.
 - **Canonical cell:** `ctx=30720`, `gen=1024` — longest prompt and longest generation in this sweep (headline “best” comparisons on the leaderboard often pin here).
 - **Per-model caps:** if a model’s native `n_ctx` is smaller than the prompt length, that cell is **skipped** (logged, sweep continues). A few entries override `ctx_size` in `benchmark.sh` (e.g. SmallThinker caps below 40960).
 - **Suite size (`--suite gpu`):** 13 models — 6 non-reasoning, 4 MoE, 3 Ternary-Bonsai → **156 cells** per backend (models that fit **fully on 6 GB VRAM** at `-ngl 99`). **`--suite hybrid`** is for **oversized** MoE (and future large dense) that need **6 GB VRAM + ~8 GB RAM** via partial `-ngl` — **not** small models that already fit on GPU alone.
@@ -150,27 +150,24 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 
 ### `--suite hybrid` (partial `-ngl` · 6 GB VRAM + system RAM)
 
-**Only models too large for full GPU** at `-c 40960` / `Q4_K_M` on this laptop. Do **not** put “fits on 6 GB alone” MoE here (e.g. OLMoE-7B Q4 ~4.2 GB, Nemotron-3-Nano-4B ~2.8 GB belong in **`--suite gpu`**, not hybrid).
+**Only models too large for full GPU** at `-c 32768` / `Q4_K_M` on this laptop. Do **not** put “fits on 6 GB alone” MoE here (e.g. OLMoE-7B Q4 ~4.2 GB, Nemotron-3-Nano-4B ~2.8 GB belong in **`--suite gpu`**, not hybrid).
 
-**In harness today (hybrid):** LFM2.5-8B-A1B, Mellum2.1-12B-A2.5B-Thinking, **gpt-oss-20b**, **gemma3-12b-it** (4 models × 12 cells × 2 backends = **96 cells** when all run).
+**In harness today (hybrid, 2025–2026 weights):** LFM2.5-8B-A1B, Mellum2.1, **Gemma-4-12b-it**, **Ministral-3-14B-Instruct-2512**, **Ling-mini-2.0**, **gpt-oss-20b** — **6 × 12 × 2 = 144 cells** @ **32k** ctx. **`HYBRID_NGL_UNIFIED=8`** (gpt-oss smoke policy; same `num_gpu` / `-ngl` on every hybrid row).
 
 **Not for 6+8 GB hybrid:** 30B-class MoE (Qwen3-30B-A3B, Nemotron-30B-A3B, Granite-H-Small — ~18–22 GB Q4 weights alone).
 
 | Model | `-ngl` / Ollama `num_gpu` | Notes |
 |--------|---------------------------|--------|
-| LFM2.5-8B-A1B | **`HYBRID_NGL_UNIFIED`** (same for both) | Liquid MoE |
-| Mellum2.1-12B-A2.5B-Thinking | **`HYBRID_NGL_UNIFIED`** | JetBrains MoE |
-| gpt-oss-20b | **`HYBRID_NGL_UNIFIED`** | OpenAI MoE (~11.6 GB Q4) |
-| gemma3-12b-it | **`HYBRID_NGL_UNIFIED`** | Google dense (~7.3 GB Q4) |
+| All hybrid rows | **`HYBRID_NGL_UNIFIED` (8)** | Same `-ngl` / `num_gpu` for fair “All” filter |
 
 **Unified N (fair “All” + cross-backend):** one integer in `benchmark.sh` for every hybrid row. Recompute with:
 
 ```bash
-bash benchmark.sh --hybrid-ngl-probe   # preflight (GGUF via hf) + engines smoke → patches HYBRID_NGL_UNIFIED
-# same as: bash hybrid_probe_run.sh
+bash benchmark.sh --hybrid-ngl-probe   # optional N sweep; default hybrid N is HYBRID_NGL_UNIFIED=16
+bash benchmark.sh --suite hybrid --smoke-only --skip-build   # load + chat smoke all hybrid rows once
 ```
 
-Policy: per model, `N_fair = min(max_llamacpp, max_ollama)` from high→low smoke at `-c 40960`; then **`HYBRID_NGL_UNIFIED = min(N_fair)`** across hybrid models so llama.cpp and Ollama stay comparable when filters show **All**. Override once with `bash benchmark.sh --ngl N --suite hybrid …`.
+Hybrid **`ngl`** is **per-model** in `MODELS[]` (`99` → `HYBRID_NGL_UNIFIED` fallback). Optional probe: `bash benchmark.sh --hybrid-ngl-probe`.
 
 **Where values came from:** automated probe on this laptop (6 GB VRAM + ~8 GB RAM), not vendor recipes. Community practice for llama.cpp MoE on consumer GPUs is the same knob: raise `-ngl` until VRAM is full, accept CPU/RAM for the rest ([ggml `--gpu-layers` / `-ngl`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), Ollama [`num_gpu`](https://github.com/ollama/ollama/blob/main/docs/modelfile.md)). There is no widely published “use exactly 22 for LFM2.5-8B on 4050” recipe; treat these as **harness constants** unless you re-smoke and pass `--ngl N`.
 
@@ -179,7 +176,7 @@ Policy: per model, `N_fair = min(max_llamacpp, max_ollama)` from high→low smok
 | | llama.cpp | Ollama | ExLlamaV3 / Tabby |
 |--|-----------|--------|-------------------|
 | GPU split | `-ngl <table>` | Modelfile `PARAMETER num_gpu <same>` | **Not used** — `--suite hybrid` runs **llama.cpp + Ollama only** (no ExLlama) |
-| Context | `-c 40960` | `num_ctx 40960` | `max_seq_len` / `cache_size` 40960 |
+| Context | `-c 32768` | `num_ctx 32768` | `max_seq_len` / `cache_size` 32768 |
 | Decode fairness | `-fa 1 --temp 0 --ignore-eos --no-cache-prompt --cache-ram 0 --parallel 1` | `OLLAMA_FLASH_ATTENTION=1`, temp 0, `--ignore-eos` wrapper on vendored `llama-server` | `temperature.override: 0`, `max_batch_size: 1` |
 | Thinking off (LFM) | `--chat-template-kwargs '{"enable_thinking":false}'` | (no `think` param on v0.40.22) | n/a |
 
@@ -197,7 +194,7 @@ bash benchmark.sh --dry-run --suite hybrid
 # Hybrid MoE — one backend at a time (recommended on 6 GB; script handles DL, smoke, aiperf)
 bash benchmark.sh --backend llamacpp --suite hybrid --skip-build
 bash benchmark.sh --backend ollama     --suite hybrid --skip-build
-# Hybrid backends: llama.cpp → (GPU <= 38°C + 15 min) → Ollama
+# Hybrid backends: llama.cpp → (15 min cooldown) → Ollama
 bash benchmark.sh --suite hybrid --skip-build
 
 # Unified N smoke only (no aiperf):

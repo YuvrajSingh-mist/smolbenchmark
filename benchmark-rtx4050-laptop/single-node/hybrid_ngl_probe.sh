@@ -16,17 +16,19 @@ OLLAMA_PORT=11434
 SERVER_PIDFILE="/tmp/hybrid_ngl_probe_llama.pid"
 SERVER_STARTUP_TIMEOUT=300
 GGUF_DIR="${GGUF_DIR:-$HOME/gguf-models}"
-CTX=40960
+CTX=32768
 
 HYBRID_PROBE_ORDER=(32 30 28 26 24 22 20 18 16 14 12 10 8 6 4 2 0)
-NAMES=(lfm2.5-8b-a1b mellum2.1-12b-a2.5b gpt-oss-20b gemma3-12b-it)
+NAMES=(lfm2.5-8b-a1b mellum2.1-12b-a2.5b gemma-4-12b-it ministral-3-14b-instruct-2512 ling-mini-2.0 gpt-oss-20b)
 
 gguf_path() {
     case "$1" in
         lfm2.5-8b-a1b) echo "$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf" ;;
         mellum2.1-12b-a2.5b) echo "$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf" ;;
+        gemma-4-12b-it) echo "$GGUF_DIR/gemma-4-12b-it-Q4_K_M.gguf" ;;
+        ministral-3-14b-instruct-2512) echo "$GGUF_DIR/Ministral-3-14B-Instruct-2512-Q4_K_M.gguf" ;;
+        ling-mini-2.0) echo "$GGUF_DIR/Ling-mini-2.0-Q4_K_M.gguf" ;;
         gpt-oss-20b) echo "$GGUF_DIR/gpt-oss-20b-Q4_K_M.gguf" ;;
-        gemma3-12b-it) echo "$GGUF_DIR/google_gemma-3-12b-it-Q4_K_M.gguf" ;;
         *) return 1 ;;
     esac
 }

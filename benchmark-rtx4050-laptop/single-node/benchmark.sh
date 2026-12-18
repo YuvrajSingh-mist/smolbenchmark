@@ -17,6 +17,7 @@
 #   bash benchmark.sh --skip-build
 #   bash benchmark.sh --dry-run
 #   bash benchmark.sh --preflight-only   # GGUF/EXL3 + backends only (no aiperf sweep)
+#   bash benchmark.sh --smoke-only       # load + chat smoke per model, no aiperf cells
 #   bash benchmark.sh --resume DIR
 #   bash benchmark.sh --no-power
 
@@ -29,7 +30,7 @@ source "$SCRIPT_DIR/lib/common.sh"
 # ── Auto-relaunch inside tmux if not already there (skip for --dry-run / probe helpers) ─
 _skip_tmux=0
 for _a in "$@"; do
-    case "$_a" in --dry-run|--preflight-only|--hybrid-ngl-probe) _skip_tmux=1; break ;; esac
+    case "$_a" in --dry-run|--preflight-only|--hybrid-ngl-probe|--smoke-only) _skip_tmux=1; break ;; esac
 done
 if [ -z "${TMUX:-}" ] && [ "$_skip_tmux" = 0 ]; then
     ensure_tmux || exit 1
@@ -62,6 +63,7 @@ SKIP_BUILD=0
 DRY_RUN=0
 PREFLIGHT_ONLY=0
 HYBRID_NGL_PROBE=0
+SMOKE_ONLY=0
 RESUME_DIR=""
 NO_POWER=0
 NGL_OVERRIDE=""
@@ -78,12 +80,11 @@ GPU_COOLDOWN_TEMP_MAX=38
 SERVER_STARTUP_TIMEOUT=300
 
 # Laptop GPU workloads are mid/long-context; skip tiny 256–2k prompts.
-# Max prompt 30720 (not 32768): chat-template overhead + gen must fit.
-# Manual smoke on RTX 4050 6GB: all GPU-suite GGUFs load at -c 40960;
-# SmallThinker natively caps n_ctx at 32768 (32768-prompt → HTTP 400).
+# Server ctx capped at 32k (max prompt 30720 + max gen 1024 fits in 32768).
+# SmallThinker natively caps n_ctx at 32768 (30720-prompt → HTTP 400 on some builds).
 PROMPT_LENGTHS=(4096 8192 16384 30720)
 GEN_LENGTHS=(256 512 1024)
-CONTEXT_SIZE=40960   # max_prompt(30720) + max_gen(1024) + headroom
+CONTEXT_SIZE=32768
 
 LLAMACPP_SRC_DIR="${LLAMACPP_SRC_DIR:-$HOME/llama.cpp}"
 LLAMACPP_BIN="${LLAMACPP_BIN:-$LLAMACPP_SRC_DIR/build/bin/llama-server}"
@@ -138,35 +139,36 @@ EXL3_QUANT="EXL3-4bpw"
 #   ternary       = PrismML Ternary-Bonsai (native Q2_0 — not Q4_K_M)
 declare -a MODELS=(
     # ── non-reasoning (dense) — GPU — all Q4_K_M ─────────────────────────────
-    "lfm3-1.7b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM3-1.7B-Q4_K_M.gguf|LiquidAI/LFM3-1.7B|40960"
-    "lfm2.5-2.6b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM2.5-2.6B-Q4_K_M.gguf|LiquidAI/LFM2.5-2.6B|40960"
-    "granite4.1-3b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/granite-4.1-3b-Q4_K_M.gguf|ibm-granite/granite-4.1-3b|40960"
-    "gemma4-e2b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gemma-4-E2B-it-Q4_K_M.gguf|google/gemma-4-E2B-it|40960"
-    "qwen3.5-4b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Qwen3.5-4B-Q4_K_M.gguf|Qwen/Qwen3.5-4B|40960"
-    "qwen3.5-2b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Qwen3.5-2B-Q4_K_M.gguf|Qwen/Qwen3.5-2B|40960"
+    "lfm3-1.7b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM3-1.7B-Q4_K_M.gguf|LiquidAI/LFM3-1.7B|32768"
+    "lfm2.5-2.6b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM2.5-2.6B-Q4_K_M.gguf|LiquidAI/LFM2.5-2.6B|32768"
+    "granite4.1-3b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/granite-4.1-3b-Q4_K_M.gguf|ibm-granite/granite-4.1-3b|32768"
+    "gemma4-e2b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gemma-4-E2B-it-Q4_K_M.gguf|google/gemma-4-E2B-it|32768"
+    "qwen3.5-4b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Qwen3.5-4B-Q4_K_M.gguf|Qwen/Qwen3.5-4B|32768"
+    "qwen3.5-2b|gpu|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Qwen3.5-2B-Q4_K_M.gguf|Qwen/Qwen3.5-2B|32768"
 
     # ── moe — GPU — all Q4_K_M ────────────────────────────────────────────────
-    "ling-3.0-tiny-7.9b-a1.3b|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Ling-3.0-tiny-Q4_K_M.gguf|inclusionAI/Ling-3.0-tiny|40960"
-    "smallthinker-4b-a0.6b|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/SmallThinker-4BA0.6B-Instruct-Q4_K_M.gguf|PowerInfer/SmallThinker-4BA0.6B-Instruct|40960"
-    "trinity-nano|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Trinity-Nano-Preview-Q4_K_M.gguf|arcee-ai/Trinity-Nano-Preview|40960"
-    "granite4-h-tiny|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/granite-4.0-h-tiny-Q4_K_M.gguf|ibm-granite/granite-4.0-h-tiny|40960"
+    "ling-3.0-tiny-7.9b-a1.3b|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Ling-3.0-tiny-Q4_K_M.gguf|inclusionAI/Ling-3.0-tiny|32768"
+    "smallthinker-4b-a0.6b|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/SmallThinker-4BA0.6B-Instruct-Q4_K_M.gguf|PowerInfer/SmallThinker-4BA0.6B-Instruct|32768"
+    "trinity-nano|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Trinity-Nano-Preview-Q4_K_M.gguf|arcee-ai/Trinity-Nano-Preview|32768"
+    "granite4-h-tiny|gpu|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/granite-4.0-h-tiny-Q4_K_M.gguf|ibm-granite/granite-4.0-h-tiny|32768"
 
     # ── ternary — native Q2_0 (not comparable bit-width to Q4_K_M) ────────────
-    "ternary-bonsai-2-9b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-9B-Q2_0.gguf|Qwen/Qwen3.5-9B|40960"
-    "ternary-bonsai-2-4b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-4B-Q2_0.gguf|Qwen/Qwen3.5-4B|40960"
-    "ternary-bonsai-2-2b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-2B-Q2_0.gguf|Qwen/Qwen3.5-2B|40960"
+    "ternary-bonsai-2-9b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-9B-Q2_0.gguf|Qwen/Qwen3.5-9B|32768"
+    "ternary-bonsai-2-4b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-4B-Q2_0.gguf|Qwen/Qwen3.5-4B|32768"
+    "ternary-bonsai-2-2b|gpu|ternary|$TERNARY_QUANT|99|$GGUF_DIR/Ternary-Bonsai-2-2B-Q2_0.gguf|Qwen/Qwen3.5-2B|32768"
 
     # ── moe — hybrid (partial -ngl) — all Q4_K_M ──────────────────────────────
-    # One N for every hybrid row (fair vs llama.cpp + Ollama + cross-model "All" view).
-    # Set by hybrid_ngl_probe.sh; table ngl column ignored unless --ngl override.
-    "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|40960"
-    "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|40960"
-    "gpt-oss-20b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gpt-oss-20b-Q4_K_M.gguf|openai/gpt-oss-20b|40960"
-    "gemma3-12b-it|hybrid|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/google_gemma-3-12b-it-Q4_K_M.gguf|google/gemma-3-12b-it|40960"
+    # Hybrid ngl: 99 → HYBRID_NGL_UNIFIED (8 = gpt-oss-20b smoke @ 32k on this laptop).
+    "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|32768"
+    "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|32768"
+    "gemma-4-12b-it|hybrid|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gemma-4-12b-it-Q4_K_M.gguf|google/gemma-4-12b-it|32768"
+    "ministral-3-14b-instruct-2512|hybrid|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Ministral-3-14B-Instruct-2512-Q4_K_M.gguf|mistralai/Ministral-3-14B-Instruct-2512|32768"
+    "ling-mini-2.0|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Ling-mini-2.0-Q4_K_M.gguf|inclusionAI/Ling-mini-2.0|32768"
+    "gpt-oss-20b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gpt-oss-20b-Q4_K_M.gguf|openai/gpt-oss-20b|32768"
 )
 
-# Unified hybrid GPU layers (see hybrid_ngl_probe.sh). min(model, min(llama_max, ollama_max)).
-HYBRID_NGL_UNIFIED=16
+# Unified hybrid GPU layers — N=8 from gpt-oss-20b dual-backend smoke @ num_ctx 32768.
+HYBRID_NGL_UNIFIED=8
 
 # ── GGUF download sources: local_filename -> "hf_repo hf_filename" ────────────
 declare -A GGUF_SOURCES=(
@@ -182,8 +184,10 @@ declare -A GGUF_SOURCES=(
     ["granite-4.0-h-tiny-Q4_K_M.gguf"]="unsloth/granite-4.0-h-tiny-GGUF granite-4.0-h-tiny-Q4_K_M.gguf"
     ["LFM2.5-8B-A1B-Q4_K_M.gguf"]="LiquidAI/LFM2.5-8B-A1B-GGUF LFM2.5-8B-A1B-Q4_K_M.gguf"
     ["Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"]="JetBrains/Mellum2.1-12B-A2.5B-Thinking-GGUF Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf"
+    ["gemma-4-12b-it-Q4_K_M.gguf"]="unsloth/gemma-4-12b-it-GGUF gemma-4-12b-it-Q4_K_M.gguf"
+    ["Ministral-3-14B-Instruct-2512-Q4_K_M.gguf"]="lmstudio-community/Ministral-3-14B-Instruct-2512-GGUF Ministral-3-14B-Instruct-2512-Q4_K_M.gguf"
+    ["Ling-mini-2.0-Q4_K_M.gguf"]="inclusionAI/Ling-mini-2.0-GGUF Ling-mini-2.0-Q4_K_M.gguf"
     ["gpt-oss-20b-Q4_K_M.gguf"]="unsloth/gpt-oss-20b-GGUF gpt-oss-20b-Q4_K_M.gguf"
-    ["google_gemma-3-12b-it-Q4_K_M.gguf"]="bartowski/google_gemma-3-12b-it-GGUF google_gemma-3-12b-it-Q4_K_M.gguf"
     ["Ternary-Bonsai-2-9B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-9B-gguf Ternary-Bonsai-2-9B-Q2_0.gguf"
     ["Ternary-Bonsai-2-4B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-4B-gguf Ternary-Bonsai-2-4B-Q2_0.gguf"
     ["Ternary-Bonsai-2-2B-Q2_0.gguf"]="prism-ml/Ternary-Bonsai-2-2B-gguf Ternary-Bonsai-2-2B-Q2_0.gguf"
@@ -216,6 +220,7 @@ while [[ $# -gt 0 ]]; do
         --dry-run)    DRY_RUN=1;           shift ;;
         --preflight-only) PREFLIGHT_ONLY=1; shift ;;
         --hybrid-ngl-probe) HYBRID_NGL_PROBE=1; SUITE_FILTER=hybrid; shift ;;
+        --smoke-only)     SMOKE_ONLY=1;          shift ;;
         --resume)     RESUME_DIR="$2";     shift 2 ;;
         --no-power)   NO_POWER=1;          shift ;;
         *) echo "Unknown arg: $1"; exit 1 ;;
@@ -265,7 +270,7 @@ for entry in "${MODELS[@]}"; do
     if [ -n "$NGL_OVERRIDE" ]; then
         _use_ngl="$NGL_OVERRIDE"
     elif [ "$_s" = hybrid ]; then
-        _use_ngl="$HYBRID_NGL_UNIFIED"
+        if [ "$_ngl" = "99" ]; then _use_ngl="$HYBRID_NGL_UNIFIED"; else _use_ngl="$_ngl"; fi
     else
         _use_ngl="$_ngl"
     fi
@@ -314,6 +319,7 @@ echo "  Artifacts : $BASE_ARTIFACT"
 [ "$DRY_RUN"  = 1 ]    && echo "  Mode      : DRY RUN"
 [ "$PREFLIGHT_ONLY" = 1 ] && echo "  Mode      : PREFLIGHT ONLY"
 [ "$HYBRID_NGL_PROBE" = 1 ] && echo "  Mode      : HYBRID NGL PROBE"
+[ "$SMOKE_ONLY" = 1 ]     && echo "  Mode      : SMOKE ONLY (no aiperf)"
 [ "$NO_POWER" = 1 ]    && echo "  Power     : DISABLED"
 [ -n "$RESUME_DIR" ]   && echo "  Mode      : RESUME ($RESUME_DIR)"
 
@@ -482,8 +488,8 @@ fi
 if [ "$HYBRID_NGL_PROBE" = 1 ] && [ "$DRY_RUN" != 1 ]; then
     PROBE_LOG="/tmp/hybrid_ngl_probe.log"
     banner "Hybrid unified -ngl probe (llama.cpp + Ollama engines)"
-    log "Waiting for GPU <= ${GPU_COOLDOWN_TEMP_MAX}°C..."
-    wait_gpu_temp_max "$GPU_COOLDOWN_TEMP_MAX"
+    # N probe is load smoke only; skip long idle cool-down (downloads already finished).
+    log "Starting hybrid_ngl_probe.sh (no pre-probe GPU cool-down)..."
     log "Running hybrid_ngl_probe.sh → $PROBE_LOG"
     bash "$SCRIPT_DIR/hybrid_ngl_probe.sh" 2>&1 | tee "$PROBE_LOG"
     N=$(grep -E '^UNIFIED_HYBRID_NGL=' "$PROBE_LOG" | tail -1 | cut -d= -f2)
@@ -538,10 +544,12 @@ FIRST_BACKEND=1
 for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
     if [ "$FIRST_BACKEND" = 0 ] && [ "$DRY_RUN" != 1 ]; then
         kill_all_servers
-        if [ "$SUITE_FILTER" = "hybrid" ]; then
-            log "Hybrid backend cooldown (GPU <= ${GPU_COOLDOWN_TEMP_MAX}°C, then ${COOLDOWN_BACKEND_HYBRID}s)..."
-            wait_gpu_temp_max "$GPU_COOLDOWN_TEMP_MAX"
+        if [ "$SUITE_FILTER" = "hybrid" ] && [ "$SMOKE_ONLY" != 1 ]; then
+            log "Hybrid backend cooldown ${COOLDOWN_BACKEND_HYBRID}s (15 min)..."
             sleep "$COOLDOWN_BACKEND_HYBRID"
+        elif [ "$SUITE_FILTER" = "hybrid" ] && [ "$SMOKE_ONLY" = 1 ]; then
+            log "Smoke-only: short backend cooldown ${COOLDOWN_BACKEND}s..."
+            sleep "$COOLDOWN_BACKEND"
         else
             log "Backend cooldown ${COOLDOWN_BACKEND}s..."
             sleep "$COOLDOWN_BACKEND"
@@ -684,6 +692,18 @@ for BACKEND in "${BACKENDS_TO_RUN[@]}"; do
             fi
         fi
 
+        if [ "$SMOKE_ONLY" = 1 ]; then
+            log "  Smoke OK — skipping aiperf for $BACKEND/$MODEL_NAME"
+            case "$BACKEND" in
+                llamacpp)  kill_llamacpp ;;
+                ollama)    unload_ollama_model "$MODEL_TAG" ;;
+                exllamav3) kill_tabby ;;
+            esac
+            BENCH_MODELS+=("$BACKEND:$MODEL_NAME")
+            sleep "$COOLDOWN_MODEL"
+            continue
+        fi
+
         BENCH_MODELS+=("$BACKEND:$MODEL_NAME")
         RUN_NUM=0
         for GEN in "${GEN_LENGTHS[@]}"; do
@@ -784,6 +804,15 @@ done
 
 if [ "$DRY_RUN" = 1 ]; then
     banner "Dry run complete"
+    exit 0
+fi
+if [ "$SMOKE_ONLY" = 1 ]; then
+    banner "Smoke-only complete"
+    echo "  Passed (${#BENCH_MODELS[@]}): ${BENCH_MODELS[*]}"
+    if [ "${#SKIPPED_MODELS[@]}" -gt 0 ]; then
+        echo "  Skipped (${#SKIPPED_MODELS[@]}):"
+        for s in "${SKIPPED_MODELS[@]}"; do echo "    - $s"; done
+    fi
     exit 0
 fi
 if [ "${#BENCH_MODELS[@]}" = 0 ]; then

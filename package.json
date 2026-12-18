@@ -1,0 +1,8 @@
+{
+  "name": "smolbenchmark",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "launch": "npm --prefix smolperfbenchmark-leaderboard run launch"
+  }
+}

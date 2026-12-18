@@ -93,7 +93,7 @@ ollama_template_type() {
     local name="$1"
     case "$name" in
         lfm*)                 echo "lfm" ;;
-        gemma*)               echo "gemma" ;;
+        gemma*|ministral*)    echo "gemma" ;;
         granite*)             echo "chatml" ;;
         gpt-oss*|gpt*)
                               echo "chatml" ;;
