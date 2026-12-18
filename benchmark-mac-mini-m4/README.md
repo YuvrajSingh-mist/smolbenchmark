@@ -69,13 +69,28 @@ Models excluded: anything < 2B (not representative), MoE architectures (Granite 
 - **Phases:** prefill/decode windows from `profile_export.jsonl` (`request_start_ns` / `request_ack_ns` / `request_end_ns`).
 - **tok/J:** `OSL_p50 / (decode_power_W × p50_decode_s)` — decode-phase only.
 
-### Sweep
+### Sweep & aiperf Workload
+
+- **aiperf workload:** No external prompt dataset. Each cell sets `--synthetic-input-tokens-mean` and `--output-tokens-mean` to the `(ctx, gen)` pair, stddev `0`, `--endpoint-type chat`, streaming, concurrency `1`, `--random-seed 42`, `20` requests per combo.
+- **Canonical cells:** Longest prompt × longest generation in each suite (`ctx=4096, gen=1024` for Non-reasoning; `ctx=30720, gen=1024` for MoE).
+
+#### 1. Non-reasoning (Dense) Suite — `non-reasoning-models/benchmark_non_reasoning.sh`
 
 | Prompt tokens | 256 | 512 | 1024 | 2048 | 4096 |
 |---|---|---|---|---|---|
 | **Gen tokens** | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 |
 
-15 combos per model × 10 models × 20 requests per combo. Context window fixed at 6144 tokens (max prompt 4096 + max gen 1024 + 1024 headroom).
+- **15 cells per model** × **20 requests per combo** (concurrency `1`). Server context window: `6144` tokens (Nemotron-Mini-4B is capped at `4096`, skipping `ctx=4096` cells → 117/120 cells).
+- **Backends:** `llama.cpp` (Metal, `-ngl 99 --parallel 1 -fa 1 --no-cache-prompt --cache-ram 0`), `Ollama`, `MLX-LM` (`mlx_lm.server`, 4-bit, `--prompt-cache-size 0 --decode-concurrency 1`).
+
+#### 2. Mixture-of-Experts (MoE) Suite — `mixture-of-experts/benchmark-moe.sh`
+
+| Prompt tokens | 256 | 512 | 1024 | 2048 | 4096 | 30720 |
+|---|---|---|---|---|---|---|
+| **Gen tokens** | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 |
+
+- **18 cells per model** × **20 requests per combo** (concurrency `1`), **6 models** (`smallthinker-4b-a0.6b`, `trinity-nano`, `granite4-h-tiny`, `lfm2.5-8b-a1b`, `gemma4-e2b`, `gemma4-e4b`) under `llama.cpp` (108 cells) and **3 shared models** (`trinity-nano`, `granite4-h-tiny`, `lfm2.5-8b-a1b`) under `MLX-LM` (54 cells).
+- **Context & EOS:** Server context `32768` tokens; `llama.cpp` adds `--ignore-eos` so generations reach target `gen` length. See [mixture-of-experts/README.md](./mixture-of-experts/README.md).
 
 
 ## Installation & Setup

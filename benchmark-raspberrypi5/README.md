@@ -4,6 +4,32 @@ Benchmarks non-reasoning small LLMs on Raspberry Pi 5 using llama.cpp and Ollama
 
 Write-up: [BLOG.md](./BLOG.md) (draft) · charts: [`artifacts/charts/`](./artifacts/charts/) · HF: [llamacpp](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-llamacpp), [ollama](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-ollama)
 
+## Overview & Sweep
+
+- **Platform:** Raspberry Pi 5 (4-core Arm Cortex-A76 @ 2.4 GHz with `force_turbo=1` / `performance` governor; VideoCore VII GPU unused; 8 GB LPDDR4X; Raspberry Pi OS)
+- **Backends:** `llama.cpp` (CPU-only, BLIS/FLAME build, `LLAMA_ARG_THREADS=4`, `-c 2560`, `--parallel 1`) · `Ollama` **v0.24.0** (same local GGUFs, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_FLASH_ATTENTION=1`)
+- **Sweep:** `prompt ∈ {128, 512, 1024, 2048}` tok × `gen ∈ {64, 128, 256}` tok (**12 cells/model**) × **20 reqs/combo** (`--backend llamacpp|ollama|both`)
+- **aiperf workload:** Synthetic fixed-length prompts only (no external dataset); `--synthetic-input-tokens-mean` and `--output-tokens-mean` set to the `(ctx, gen)` pair, stddev `0`, `--endpoint-type chat`, streaming, concurrency `1`, `--random-seed 42`, `20` requests
+- **Server context:** `2560` tokens
+- **Canonical cell:** `ctx=2048, gen=256` (longest prompt × longest generation in this grid)
+- **Key metric:** `total tok/J = tok/s ÷ avg_power_W` over the full cell window (prefill + decode together) using `vcgencmd pmic_read_adc` (~10–15% under wall watts; not decode-only, do not cross-compare against Jetson/Mac/RTX decode-phase `tok/J`)
+
+### Models (`benchmark_all_cpu.sh`)
+
+9 tiny dense models (`ctx=2560`; `gemma3-4b` is in the script's model list, while the 96-cell `llama.cpp` / `Ollama` artifact sets cover the 8 smaller models):
+
+| Model | Quant | Tokenizer |
+|---|---|---|
+| `smollm2-135m` | Q4_K_M | `HuggingFaceTB/SmolLM2-135M-Instruct` |
+| `smollm2-360m` | Q8_0 | `HuggingFaceTB/SmolLM2-360M-Instruct` |
+| `qwen2.5-0.5b` | Q4_K_M | `Qwen/Qwen2.5-0.5B-Instruct` |
+| `qwen3-0.6b` | Q8_0 | `Qwen/Qwen3-0.6B` |
+| `llama3.2-1b` | Q4_K_M | `meta-llama/Llama-3.2-1B-Instruct` |
+| `gemma3-1b` | Q4_K_M | `google/gemma-3-1b-it` |
+| `gemma3-4b` | Q4_K_M | `google/gemma-3-4b-it` |
+| `lfm2.5-350m` | Q4_K_M | `LiquidAI/LFM2.5-350M` |
+| `lfm2.5-1.2b` | Q4_K_M | `LiquidAI/LFM2.5-1.2B-Instruct` |
+
 ## Prerequisites
 
 ### llama.cpp (required for `--backend llamacpp` or `--backend both`)
