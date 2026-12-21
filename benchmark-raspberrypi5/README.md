@@ -2,7 +2,7 @@
 
 Benchmarks non-reasoning small LLMs on Raspberry Pi 5 using llama.cpp and Ollama.
 
-Write-up: [BLOG.md](./BLOG.md) (draft) · charts: [`artifacts/charts/`](./artifacts/charts/) · HF: [llamacpp](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-llamacpp), [ollama](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-ollama)
+Charts: [`artifacts/charts/`](./artifacts/charts/) · HF: [llamacpp](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-llamacpp), [ollama](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-ollama)
 
 ## Overview & Sweep
 

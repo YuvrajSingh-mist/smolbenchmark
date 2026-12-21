@@ -34,8 +34,8 @@ artifacts/
 !**/artifacts/charts/
 !**/artifacts/charts/**
 
-# # Generated blog posts (published separately; not committed to this repo)
-# BLOG.md
+# Device blogs (published separately; keep local only, never commit/push)
+**/BLOG*.md
 
 # Python
 venv/

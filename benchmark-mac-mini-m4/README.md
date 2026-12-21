@@ -6,8 +6,8 @@ Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini
 
 | Suite | Write-up | Charts |
 |-------|----------|--------|
-| Dense / non-reasoning | [BLOG.md](./non-reasoning-models/BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-non-reasoning-benchmark/) | [`non-reasoning-models/artifacts/charts/`](./non-reasoning-models/artifacts/charts/) |
-| Mixture-of-Experts | [BLOG.md](./mixture-of-experts/BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/) | [`mixture-of-experts/artifacts/charts/`](./mixture-of-experts/artifacts/charts/) |
+| Dense / non-reasoning | [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-non-reasoning-benchmark/) | [`non-reasoning-models/artifacts/charts/`](./non-reasoning-models/artifacts/charts/) |
+| Mixture-of-Experts | [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/) | [`mixture-of-experts/artifacts/charts/`](./mixture-of-experts/artifacts/charts/) |
 
 
 ## Table of Contents

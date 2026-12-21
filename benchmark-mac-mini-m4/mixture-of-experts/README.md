@@ -2,7 +2,7 @@
 
 Small Mixture-of-Experts and hybrid-MoE models on Mac Mini M4 with `llama.cpp` (Metal) and `MLX-LM`.
 
-Published write-up: [BLOG.md](./BLOG.md) · [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/)  
+Published write-up: [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/)  
 Charts: [`artifacts/charts/`](./artifacts/charts/)
 
 Harness: [`benchmark-moe.sh`](./benchmark-moe.sh). Parent setup: [../README.md](../README.md).

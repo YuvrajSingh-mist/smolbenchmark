@@ -1,7 +1,7 @@
 # RTX 4050 Laptop (6 GB VRAM) — Single-Node Benchmark
 
-**GPU suite report:** [BLOG.md](./BLOG.md) · [charts](./artifacts/charts/) · latest run [`artifacts/rtx4050-gpu-20261216-0318/report.md`](artifacts/rtx4050-gpu-20261216-0318/report.md)  
-**Hybrid suite report:** [BLOG-hybrid.md](./BLOG-hybrid.md) · [hybrid charts](./artifacts/charts/) · latest run [`artifacts/rtx4050-hybrid-20261218-0609/report.md`](artifacts/rtx4050-hybrid-20261218-0609/report.md)
+**GPU suite:** [charts](./artifacts/charts/) · latest run [`artifacts/rtx4050-gpu-20261216-0318/report.md`](artifacts/rtx4050-gpu-20261216-0318/report.md)  
+**Hybrid suite:** [charts](./artifacts/charts/) · latest run [`artifacts/rtx4050-hybrid-20261218-0609/report.md`](artifacts/rtx4050-hybrid-20261218-0609/report.md)
 
 Single-node multi-backend sweep (`llama.cpp` CUDA `SM_89`, **Ollama**, **ExLlamaV3** via TabbyAPI) + `aiperf`, adapted from [`benchmark-mac-mini-m4/mixture-of-experts/benchmark-moe.sh`](../../benchmark-mac-mini-m4/mixture-of-experts/benchmark-moe.sh).
 
