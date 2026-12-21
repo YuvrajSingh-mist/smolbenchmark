@@ -1,5 +1,5 @@
 ---
-title: 'Tiny MoE LLM Benchmark: Mac Mini M4 16GB'
+title: '[DRAFT] Tiny MoE LLM Benchmark: Mac Mini M4 16GB'
 date: 2026-07-17
 permalink: /posts/mac-mini-m4-moe-benchmark/
 author_profile: false
@@ -23,7 +23,7 @@ tags:
   - Mac Mini
 ---
 
-## Six Small MoE Models × Two Backends: llama.cpp vs MLX-LM on Apple Silicon
+## [DRAFT] Six Small MoE Models × Two Backends: llama.cpp vs MLX-LM on Apple Silicon
 
 **Platform:** Mac Mini M4 16GB  
 **CPU:** 10-core Apple M4 · **GPU:** 10-core Apple M4 (Metal) · **Neural Engine:** 16-core (not used by either backend)  

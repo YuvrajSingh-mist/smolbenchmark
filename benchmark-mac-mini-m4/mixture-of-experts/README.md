@@ -1,4 +1,4 @@
-# [DRAFT] Tiny MoE LLM Benchmark — Mac Mini M4 16GB
+# Tiny MoE LLM Benchmark — Mac Mini M4 16GB
 
 Small Mixture-of-Experts and hybrid-MoE models on Mac Mini M4 with `llama.cpp` (Metal) and `MLX-LM`.
 

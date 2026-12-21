@@ -1,5 +1,5 @@
 ---
-title: 'Tiny LLM Benchmark: Raspberry Pi 5'
+title: '[DRAFT] Tiny LLM Benchmark: Raspberry Pi 5'
 date: 2026-07-14
 permalink: /posts/raspberry-pi-5-tiny-llm-benchmark/
 author_profile: false
@@ -22,7 +22,7 @@ tags:
   - ARM
 ---
 
-## Eight Tiny Dense Models × Two Backends on Raspberry Pi 5
+## [DRAFT] Eight Tiny Dense Models × Two Backends on Raspberry Pi 5
 
 **Platform:** Raspberry Pi 5  
 **CPU:** 4-core Arm Cortex-A76 @ 2.4 GHz (force_turbo / performance governor for the run) · **GPU:** VideoCore VII (unused for GGUF decode here)  

@@ -1,4 +1,4 @@
-# [DRAFT] Mac Mini M4 LLM Benchmark
+# Mac Mini M4 LLM Benchmark
 
 Throughput and energy-efficiency benchmarks for dense and MoE LLMs on a Mac Mini M4 (16 GB unified memory). Measures tok/s, TTFT, ITL, and tok/J (tokens per joule) across llama.cpp (Metal), Ollama, and MLX-LM.
 

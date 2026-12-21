@@ -172,8 +172,9 @@ make_ollama_modelfile() {
     # stop — string stops still truncate before max_tokens even with ignore-eos.
     printf 'FROM %s\nPARAMETER num_ctx %s\nPARAMETER num_keep -1\nPARAMETER temperature 0\nPARAMETER top_p 1\nPARAMETER top_k 0\n' \
         "$gguf_path" "$ctx_size"
-    # Mirror llama.cpp -ngl (layer offload). Ollama calls this num_gpu (layer count on GPU).
-    if [ "$ngl" -lt 99 ] 2>/dev/null; then
+    # Mirror llama.cpp -ngl (layer offload). Always emit num_gpu (including 99) so
+    # Ollama does not silently auto-offload --suite gpu models onto CPU.
+    if [ -n "$ngl" ]; then
         printf 'PARAMETER num_gpu %s\n' "$ngl"
     fi
 

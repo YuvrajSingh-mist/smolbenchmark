@@ -1,4 +1,4 @@
-# [DRAFT] Tiny LLM Benchmark — Raspberry Pi 5
+# Tiny LLM Benchmark — Raspberry Pi 5
 
 Benchmarks non-reasoning small LLMs on Raspberry Pi 5 using llama.cpp and Ollama.
 

@@ -1,5 +1,5 @@
 ---
-title: 'GPU Suite Benchmark: NVIDIA RTX 4050 Laptop 6 GB'
+title: '[DRAFT] GPU Suite Benchmark: NVIDIA RTX 4050 Laptop 6 GB'
 date: 2026-12-16
 permalink: /posts/rtx4050-laptop-gpu-suite-benchmark/
 author_profile: false
@@ -17,7 +17,7 @@ tags:
   - CUDA
 ---
 
-## Thirteen Models × Three GPU Backends on a 6 GB Laptop
+## [DRAFT] Thirteen Models × Three GPU Backends on a 6 GB Laptop
 
 **Platform:** consumer laptop with NVIDIA GeForce RTX 4050 Laptop GPU (6 GB GDDR6, Ada SM_89)  
 **System RAM:** ~8 GB available for RSS offload (full `-ngl 99` GPU suite — no partial offload in this run)  

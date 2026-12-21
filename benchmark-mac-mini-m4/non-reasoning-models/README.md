@@ -1,4 +1,4 @@
-# [DRAFT] Dense LLM Benchmark — Mac Mini M4 16GB
+# Dense LLM Benchmark — Mac Mini M4 16GB
 
 Dense (non-reasoning) instruct models on Mac Mini M4 with llama.cpp, Ollama, and MLX-LM.
 
