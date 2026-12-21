@@ -206,7 +206,7 @@ If you own a 6 GB Ada laptop GPU and want **one model** for long-context batch-1
 - **ExLlama path:** **Qwen3.5-2B EXL3** if you already run TabbyAPI; verify OSL on your template before trusting tok/J.
 - **Avoid for 30K+ on Ollama today:** **Granite-4.1-3B** until the long-context Ollama path is understood/fixed.
 
-**Hybrid offload** (`--suite hybrid`, partial `-ngl` for LFM2.5-8B-A1B / Mellum) is documented in [`README.md`](README.md) and is not part of this artifact dir.
+**Hybrid offload** (`--suite hybrid`, partial `-ngl` for oversized models) has its own report: [`BLOG-hybrid.md`](BLOG-hybrid.md); it is not part of this artifact dir.
 
 
 ## Appendix — metrics
