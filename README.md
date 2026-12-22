@@ -32,23 +32,19 @@ smolperfleaderboard/
 ├── leaderboard-site/                        # private site clone (gitignored; see its README)
 │
 ├── benchmark-jetson-nano-orin-super/         # NVIDIA Jetson Orin Nano Super 8GB
-│   ├── single-node/                         # single-board benchmarks
-│   │   ├── non-reasoning-models/            # 8 tiny instruct LLMs (135M-1.2B)
-│   │   │   ├── README.md
-│   │   │   ├── bench-non-reasoning-models-v2.sh
-│   │   │   ├── generate_combined_charts.py
-│   │   │   ├── benchmark_report.md
-│   │   │   └── artifacts/
-│   │   ├── bonsai-models/                   # Bonsai / Ternary-Bonsai family
-│   │   │   ├── README.md
-│   │   │   ├── benchmark_all_bonsai.sh
-│   │   │   ├── generate_combined_charts.py
-│   │   │   └── artifacts/
-│   │   └── mixture-of-experts/              # planned: single-board MoE tier
-│   └── multi-node/                          # 3-board cluster benchmarks
-│       └── mixture-of-experts/              # 3-node llama.cpp RPC cluster for MoE models
-│           ├── README.md
-│           └── benchmark-moe-rpc.sh
+│   └── single-node/                         # single-board benchmarks
+│       ├── non-reasoning-models/            # 8 tiny instruct LLMs (135M-1.2B)
+│       │   ├── README.md
+│       │   ├── bench-non-reasoning-models-v2.sh
+│       │   ├── generate_combined_charts.py
+│       │   ├── benchmark_report.md
+│       │   └── artifacts/
+│       ├── bonsai-models/                   # Bonsai / Ternary-Bonsai family
+│       │   ├── README.md
+│       │   ├── benchmark_all_bonsai.sh
+│       │   ├── generate_combined_charts.py
+│       │   └── artifacts/
+│       └── mixture-of-experts/              # planned: single-board MoE tier
 │
 ├── benchmark-mac-mini-m4/                   # Apple Mac Mini M4, 16GB unified memory
 │   ├── README.md
@@ -84,7 +80,6 @@ smolperfleaderboard/
 |-----------|----------|--------|--------|
 | [Non-Reasoning LLM Benchmark](./benchmark-jetson-nano-orin-super/single-node/non-reasoning-models/) | Jetson Orin Nano Super 8GB | 8 tiny instruct LLMs (135M-1.2B) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/jetson-nano-super-benchmark-non-reasoning/) · [local report](./benchmark-jetson-nano-orin-super/single-node/non-reasoning-models/benchmark_report.md) |
 | [Bonsai / Ternary-Bonsai Benchmark](./benchmark-jetson-nano-orin-super/single-node/bonsai-models/) | Jetson Orin Nano Super 8GB | Bonsai + Ternary-Bonsai (1.7B / 4B / 8B), Q1_0/Q2_0 | [yuvrajsingh.io](https://yuvrajsingh.io/posts/jetson-orin-nano-super-bonsai-benchmark/) · [local report](./benchmark-jetson-nano-orin-super/single-node/bonsai-models/artifacts/benchmark_report.md) |
-| [MoE RPC Cluster Benchmark](./benchmark-jetson-nano-orin-super/multi-node/mixture-of-experts/) | 3× Jetson Orin Nano Super 8GB (RPC cluster) | gpt-oss-20b, Qwen3-30B-A3B, Granite4.0-H-Small (32B-A9B) | results pending |
 | [Mac Mini M4 Dense (Non-Reasoning)](./benchmark-mac-mini-m4/non-reasoning-models/) | Mac Mini M4 16GB | dense instruct LLMs (llama.cpp / Ollama / MLX-LM) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-non-reasoning-benchmark/) · [charts](./benchmark-mac-mini-m4/non-reasoning-models/artifacts/charts/) |
 | [Mac Mini M4 MoE](./benchmark-mac-mini-m4/mixture-of-experts/) | Mac Mini M4 16GB | MoE + dense baselines (llama.cpp Metal / MLX-LM) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/) · [charts](./benchmark-mac-mini-m4/mixture-of-experts/artifacts/charts/) |
 | [Raspberry Pi 5 Tiny LLM](./benchmark-raspberrypi5/) | Raspberry Pi 5 | 8 tiny instruct LLMs (llama.cpp / Ollama) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/raspberry-pi-5-tiny-llm-benchmark/) · [charts](./benchmark-raspberrypi5/artifacts/charts/) |
