@@ -7,11 +7,17 @@ Charts: [`artifacts/charts/`](./artifacts/charts/)
 
 Harness: [`benchmark-moe.sh`](./benchmark-moe.sh). Parent setup: [../README.md](../README.md).
 
-## Platform and backends
+## Hardware Target
 
-- Mac Mini M4, 16 GB unified memory, macOS Sequoia.
-- llama.cpp: Metal, GGUF Q4_K_M. MLX-LM: 4-bit weights.
-- Single-user serving; prompt caching disabled.
+- **Chip:** Apple M4, 10-core CPU and 10-core Metal GPU.
+- **Memory / OS:** 16 GB unified memory, macOS Sequoia.
+- **Telemetry:** `powermetrics` CPU+GPU+ANE power at 100 ms; server RSS at 50 ms. Thermal pressure is categorical, not a numeric die temperature.
+
+## Metrics
+
+- Speed and latency: aiperf p50 tok/s, TTFT, ITL, and E2E.
+- Power: `powermetrics` Combined CPU+GPU+ANE rail, measured during decode.
+- Output tok/J: `OSL_p50 / (decode_power_W × p50_decode_s)`.
 
 ## aiperf workload
 
@@ -29,7 +35,83 @@ Harness: [`benchmark-moe.sh`](./benchmark-moe.sh). Parent setup: [../README.md](
 
 Planned coverage: 108 llama.cpp cells (6 × 18) and 54 MLX-LM cells (3 × 18).
 
-## Models
+## Suites
+
+- **Non-reasoning:** dense instruct models; run from `non-reasoning-models/`.
+- **MoE:** sparse models plus Gemma dense baselines; run from `mixture-of-experts/`.
+
+Select the backend with `--backend llamacpp|mlxlm`; these scripts do not use `--suite`.
+
+## Flow per model
+
+```mermaid
+flowchart TD
+    A[Start model server] --> B{Skip smoke test?}
+    B -->|No| C[Run smoke test]
+    B -->|Yes| D[Run aiperf for each gen / ctx cell]
+    C --> D
+    D --> E{Cell result}
+    E -->|Success| F[Save artifacts]
+    E -->|Failure| G[Log and skip cell]
+    F --> H{More cells?}
+    G --> H
+    H -->|Yes| D
+    H -->|No| I[Stop model server]
+```
+
+Resume with `--resume <artifact-dir>` and the same backend. Cells with `profile_export_aiperf.json` are skipped.
+
+## Quantization (fair comparison)
+
+| Format | Quant | Backend |
+|---|---|---|
+| GGUF | Q4_K_M | llama.cpp |
+| MLX | 4-bit | MLX-LM |
+
+Compare models within the same weight format; GGUF and MLX use different quantization schemes.
+
+## Backends
+
+| Backend | Flag | Weights | Server |
+|---|---|---|---|
+| llama.cpp (default) | `--backend llamacpp` | `~/gguf-models/` | `llama-server :8080` |
+| MLX-LM | `--backend mlxlm` | `~/mlx-models/` | `mlx_lm.server :8080` |
+
+Run each backend separately. Models without compatible MLX mappings are skipped.
+
+## Prerequisites (macOS)
+
+- Use Bash 4+ (`/opt/homebrew/bin/bash`); both scripts use associative arrays.
+- Install `tmux`, a Metal-enabled llama.cpp build at `~/llama.cpp/build/bin/llama-server`, and MLX-LM for the MLX backend.
+- aiperf and `mlx_lm.server` are read from `~/Desktop/smolbenchmark/venv/bin/`. Use Python 3.11+ and install aiperf from `git+https://github.com/ai-dynamo/aiperf.git`.
+- The current scripts look for `hf` in `~/venv/bin/hf`; authenticate there for gated Gemma models.
+- Power telemetry requires `sudo powermetrics`; `--no-power` disables it.
+
+Missing weights are downloaded automatically. See the [parent setup guide](../README.md#installation--setup) for installation details. Startup dependency checks and tmux setup happen before `--dry-run` is handled.
+
+## Artifact layout
+
+```text
+artifacts/mac-m4-moe-YYYYMMDD-HHMM/
+  <backend>/
+    <model>/gen<G>/ctx<P>/
+      profile_export_aiperf.json
+      profile_export.jsonl
+      combo_info.json
+      powermetrics.log
+      rss.log
+    <model>-server.log
+  report.md
+  model_timing.log
+```
+
+Default root: `~/Desktop/smolbenchmark/benchmark-mac-mini-m4/mixture-of-experts/artifacts/`. `--resume` reuses the supplied directory.
+
+## Reasoning / thinking
+
+Prompt caching is disabled on both backends. llama.cpp uses `--ignore-eos`; MLX-LM has no equivalent flag in this harness.
+
+## Candidate models
 
 | Model | GGUF quant | MLX-LM |
 |---|---|---|
@@ -42,25 +124,24 @@ Planned coverage: 108 llama.cpp cells (6 × 18) and 54 MLX-LM cells (3 × 18).
 
 - MLX-LM runs only models with compatible mapped weights.
 
-## Metrics
+## Usage
 
-- Speed and latency: aiperf p50 tok/s, TTFT, ITL, and E2E.
-- Power: `powermetrics` Combined CPU+GPU+ANE rail, measured during decode.
-- Output tok/J: `OSL_p50 / (decode_power_W × p50_decode_s)`.
+```bash
+cd benchmark-mac-mini-m4/mixture-of-experts
 
-## Flow per model
+# Preview the model list (startup dependencies still apply)
+/opt/homebrew/bin/bash benchmark-moe.sh --dry-run --no-power
 
-```mermaid
-flowchart TD
-    A[Start model server] --> B[Smoke test unless skipped]
-    B --> C[Run aiperf for each gen / ctx cell]
-    C --> D[Save metrics and telemetry]
-    D --> E{More cells?}
-    E -->|Yes| C
-    E -->|No| F[Stop model server]
+# Run each backend
+/opt/homebrew/bin/bash benchmark-moe.sh --backend llamacpp
+/opt/homebrew/bin/bash benchmark-moe.sh --backend mlxlm
+
+# Filter models or resume
+/opt/homebrew/bin/bash benchmark-moe.sh --only lfm2.5
+/opt/homebrew/bin/bash benchmark-moe.sh --backend llamacpp --resume <artifact-dir>
 ```
 
-An aiperf failure stops the Mac run. Resume with `--resume <artifact-dir>` and the same backend; completed cells are skipped.
+Use `--reqs`, `--skip-smoke`, or `--no-power` as needed. The script auto-starts tmux session `moe-bench`; attach with `tmux attach -t moe-bench`.
 
 ## Report and chart helpers
 
