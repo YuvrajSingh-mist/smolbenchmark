@@ -27,3 +27,19 @@ Harness: [`benchmark-moe.sh`](./benchmark-moe.sh). Parent setup: [../README.md](
 | `lfm2.5-8b-a1b` | Q4_K_M / 4-bit | 32768 | Yes (18 cells) | Yes (18 cells) | Shared across both backends |
 | `gemma4-e2b` | Q4_K_M | 32768 | Yes (18 cells) | — | MLX VLM-nested weights require `mlx_vlm.server` |
 | `gemma4-e4b` | Q4_K_M | 32768 | Yes (18 cells) | — | MLX VLM-nested weights require `mlx_vlm.server` |
+
+## Report and chart helpers
+
+The benchmark calls [`lib/generate_report.py`](lib/generate_report.py) to write the run’s `report.md`. To regenerate it manually from this suite folder:
+
+```bash
+python3 lib/generate_report.py <artifact-dir>
+```
+
+Chart generators live in `lib/` and run separately after the benchmark. Update their hardcoded run directories before generating charts; output stays in this suite’s `artifacts/charts/`.
+
+```bash
+python3 lib/generate_combined_charts.py
+python3 lib/generate_hw_utilization_charts.py
+python3 lib/generate_appendix_i2_charts.py
+```

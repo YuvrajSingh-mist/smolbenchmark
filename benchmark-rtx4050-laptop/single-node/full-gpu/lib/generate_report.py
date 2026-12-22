@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate report.md for a RTX 4050 benchmark artifact directory.
 
-Usage: python3 generate_report.py <base_dir>
+Usage: python3 lib/generate_report.py <base_dir>
 """
 import sys, json, os, glob, statistics
 from datetime import datetime
@@ -182,6 +182,6 @@ def main(base_dir):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python3 generate_report.py <base_dir>", file=sys.stderr)
+        print("Usage: python3 lib/generate_report.py <base_dir>", file=sys.stderr)
         sys.exit(2)
     main(sys.argv[1])

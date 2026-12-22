@@ -50,9 +50,11 @@ smolperfleaderboard/
 │   ├── README.md
 │   ├── non-reasoning-models/                # dense instruct LLMs
 │   │   ├── benchmark_non_reasoning.sh
+│   │   ├── lib/                             # report generator
 │   │   └── artifacts/charts/
 │   └── mixture-of-experts/                  # MoE + dense baselines
 │       ├── benchmark-moe.sh
+│       ├── lib/                             # report and chart generators
 │       └── artifacts/charts/
 │
 ├── benchmark-raspberrypi5/                  # Raspberry Pi 5
@@ -64,9 +66,8 @@ smolperfleaderboard/
 ├── benchmark-rtx4050-laptop/                # NVIDIA RTX 4050 Laptop 6 GB
 │   └── single-node/
 │       ├── README.md
-│       ├── benchmark.sh
-│       ├── generate_combined_charts.py
-│       └── artifacts/charts/
+│       ├── full-gpu/                        # full GPU scripts, reports, charts
+│       └── hybrid/                          # partial offload scripts, reports, charts
 │
 └── benchmark-mobile/
     └── Android/                             # OnePlus 10R (Dimensity 8100-Max) via ADB
@@ -83,7 +84,8 @@ smolperfleaderboard/
 | [Mac Mini M4 Dense (Non-Reasoning)](./benchmark-mac-mini-m4/non-reasoning-models/) | Mac Mini M4 16GB | dense instruct LLMs (llama.cpp / Ollama / MLX-LM) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-non-reasoning-benchmark/) · [charts](./benchmark-mac-mini-m4/non-reasoning-models/artifacts/charts/) |
 | [Mac Mini M4 MoE](./benchmark-mac-mini-m4/mixture-of-experts/) | Mac Mini M4 16GB | MoE + dense baselines (llama.cpp Metal / MLX-LM) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/mac-mini-m4-moe-benchmark/) · [charts](./benchmark-mac-mini-m4/mixture-of-experts/artifacts/charts/) |
 | [Raspberry Pi 5 Tiny LLM](./benchmark-raspberrypi5/) | Raspberry Pi 5 | 8 tiny instruct LLMs (llama.cpp / Ollama) | [yuvrajsingh.io](https://yuvrajsingh.io/posts/raspberry-pi-5-tiny-llm-benchmark/) · [charts](./benchmark-raspberrypi5/artifacts/charts/) |
-| [RTX 4050 Laptop GPU suite](./benchmark-rtx4050-laptop/single-node/) | RTX 4050 Laptop 6 GB | 13 models — llama.cpp / Ollama / ExLlamaV3 (`--suite gpu`) | [charts](./benchmark-rtx4050-laptop/single-node/artifacts/charts/) |
+| [RTX 4050 Laptop GPU suite](./benchmark-rtx4050-laptop/single-node/full-gpu/) | RTX 4050 Laptop 6 GB | 13 models — llama.cpp / Ollama / ExLlamaV3 (`--suite gpu`) | [charts](./benchmark-rtx4050-laptop/single-node/full-gpu/artifacts/charts/) |
+| [RTX 4050 Laptop Hybrid suite](./benchmark-rtx4050-laptop/single-node/hybrid/) | RTX 4050 Laptop 6 GB + system RAM | 6 oversized models — llama.cpp / Ollama (`--suite hybrid`) | [charts](./benchmark-rtx4050-laptop/single-node/hybrid/artifacts/charts/) |
 
 Live leaderboard: https://smolperfleaderboard.vercel.app/ (edit/setup: private [`smolperfbenchmark-leaderboard`](https://github.com/YuvrajSingh-mist/smolperfbenchmark-leaderboard) README). The older `smolperfbenchmark.vercel.app` and `smolbenchmark.vercel.app` hosts permanently redirect here.
 

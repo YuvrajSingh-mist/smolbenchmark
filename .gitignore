@@ -14,7 +14,7 @@ promo/
 
 # One-off ingest / HF helpers and RTX laptop queue scripts (not part of the harness)
 tools/
-benchmark-rtx4050-laptop/single-node/scripts/
+benchmark-rtx4050-laptop/single-node/*/scripts/
 
 # Local-only agent/session notes (never published)
 AGENTS.md
@@ -33,6 +33,12 @@ artifacts/
 # Keep published blog chart PNGs in git (same as Jetson bonsai)
 !**/artifacts/charts/
 !**/artifacts/charts/**
+
+# Preserve the relocated RTX charts while keeping raw runs ignored
+!benchmark-rtx4050-laptop/single-node/*/artifacts/
+benchmark-rtx4050-laptop/single-node/*/artifacts/*
+!benchmark-rtx4050-laptop/single-node/*/artifacts/charts/
+!benchmark-rtx4050-laptop/single-node/*/artifacts/charts/**
 
 # Device blogs (published separately; keep local only, never commit/push)
 **/BLOG*.md

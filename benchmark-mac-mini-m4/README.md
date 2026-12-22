@@ -311,3 +311,6 @@ artifacts/llamacpp/mac-mini-m4-llamacpp-YYYYMMDD-HHMM/
 ```
 
 `report.md` is written automatically at the end of the run. To regenerate it manually after a partial or resumed run, the report Python is embedded in the script and runs as the final step.
+## Suite files
+
+The [non-reasoning suite](non-reasoning-models/README.md) and [MoE suite](mixture-of-experts/README.md) each keep their benchmark entry point and artifacts in their own folder. Their report generators live in `lib/`; the MoE folder also keeps its three chart generators there. Run commands from the corresponding suite folder.

@@ -5,12 +5,12 @@
 # Engine helpers: lib/common.sh + engines/{llamacpp,ollama,exllamav3}.sh
 #
 # Usage:
-#   bash benchmark.sh                      # all backends × all suites
+#   bash benchmark.sh                      # all backends × gpu suite
 #   bash benchmark.sh --backend llamacpp   # llama.cpp only
 #   bash benchmark.sh --backend ollama
 #   bash benchmark.sh --backend exllamav3
 #   bash benchmark.sh --backend all
-#   bash benchmark.sh --suite gpu|hybrid|all
+#   bash benchmark.sh --suite gpu       # optional; already the default
 #   bash benchmark.sh --only qwen3.5
 #   bash benchmark.sh --reqs 20
 #   bash benchmark.sh --skip-smoke
@@ -30,7 +30,7 @@ source "$SCRIPT_DIR/lib/common.sh"
 # ── Auto-relaunch inside tmux if not already there (skip for --dry-run / probe helpers) ─
 _skip_tmux=0
 for _a in "$@"; do
-    case "$_a" in --dry-run|--preflight-only|--hybrid-ngl-probe|--smoke-only) _skip_tmux=1; break ;; esac
+    case "$_a" in --dry-run|--preflight-only|--smoke-only) _skip_tmux=1; break ;; esac
 done
 if [ -z "${TMUX:-}" ] && [ "$_skip_tmux" = 0 ]; then
     ensure_tmux || exit 1
@@ -55,14 +55,13 @@ fi
 unset _skip_tmux _a
 # ── Config ────────────────────────────────────────────────────────────────────
 BACKEND_FILTER="all"   # all | llamacpp | ollama | exllamav3
-SUITE_FILTER="all"     # all | gpu | hybrid
+SUITE_FILTER="gpu"     # this folder runs only the gpu suite
 REQS=20
 ONLY_MODEL=""
 SKIP_SMOKE=0
 SKIP_BUILD=0
 DRY_RUN=0
 PREFLIGHT_ONLY=0
-HYBRID_NGL_PROBE=0
 SMOKE_ONLY=0
 RESUME_DIR=""
 NO_POWER=0
@@ -159,12 +158,6 @@ declare -a MODELS=(
 
     # ── moe — hybrid (partial -ngl) — all Q4_K_M ──────────────────────────────
     # Hybrid ngl: 99 → HYBRID_NGL_UNIFIED (8 = gpt-oss-20b smoke @ 32k on this laptop).
-    "lfm2.5-8b-a1b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/LFM2.5-8B-A1B-Q4_K_M.gguf|LiquidAI/LFM2.5-8B-A1B|32768"
-    "mellum2.1-12b-a2.5b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Mellum2.1-12B-A2.5B-Thinking-Q4_K_M.gguf|JetBrains/Mellum2.1-12B-A2.5B-Thinking|32768"
-    "gemma-4-12b-it|hybrid|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gemma-4-12b-it-Q4_K_M.gguf|google/gemma-4-12b-it|32768"
-    "ministral-3-14b-instruct-2512|hybrid|non-reasoning|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Ministral-3-14B-Instruct-2512-Q4_K_M.gguf|mistralai/Ministral-3-14B-Instruct-2512|32768"
-    "ling-mini-2.0|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/Ling-mini-2.0-Q4_K_M.gguf|inclusionAI/Ling-mini-2.0|32768"
-    "gpt-oss-20b|hybrid|moe|$GGUF_QUANT_DEFAULT|99|$GGUF_DIR/gpt-oss-20b-Q4_K_M.gguf|openai/gpt-oss-20b|32768"
 )
 
 # Unified hybrid GPU layers — N=8 from gpt-oss-20b dual-backend smoke @ num_ctx 32768.
@@ -219,7 +212,6 @@ while [[ $# -gt 0 ]]; do
         --skip-build) SKIP_BUILD=1;        shift ;;
         --dry-run)    DRY_RUN=1;           shift ;;
         --preflight-only) PREFLIGHT_ONLY=1; shift ;;
-        --hybrid-ngl-probe) HYBRID_NGL_PROBE=1; SUITE_FILTER=hybrid; shift ;;
         --smoke-only)     SMOKE_ONLY=1;          shift ;;
         --resume)     RESUME_DIR="$2";     shift 2 ;;
         --no-power)   NO_POWER=1;          shift ;;
@@ -227,8 +219,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ "$SUITE_FILTER" != "all" && "$SUITE_FILTER" != "gpu" && "$SUITE_FILTER" != "hybrid" ]]; then
-    echo "ERROR: --suite must be 'all', 'gpu', or 'hybrid' (got: $SUITE_FILTER)"
+# Keep new runs and their artifacts in the suite's own folder.
+if [[ "$SUITE_FILTER" != "gpu" ]]; then
+    echo "ERROR: this folder runs --suite gpu only (got: $SUITE_FILTER). Use ../hybrid/benchmark.sh for the other suite."
     exit 1
 fi
 if [[ "$BACKEND_FILTER" != "all" && "$BACKEND_FILTER" != "llamacpp" \
@@ -318,7 +311,6 @@ echo "  Artifacts : $BASE_ARTIFACT"
 [ -n "$NGL_OVERRIDE" ] && echo "  NGL       : $NGL_OVERRIDE (override)"
 [ "$DRY_RUN"  = 1 ]    && echo "  Mode      : DRY RUN"
 [ "$PREFLIGHT_ONLY" = 1 ] && echo "  Mode      : PREFLIGHT ONLY"
-[ "$HYBRID_NGL_PROBE" = 1 ] && echo "  Mode      : HYBRID NGL PROBE"
 [ "$SMOKE_ONLY" = 1 ]     && echo "  Mode      : SMOKE ONLY (no aiperf)"
 [ "$NO_POWER" = 1 ]    && echo "  Power     : DISABLED"
 [ -n "$RESUME_DIR" ]   && echo "  Mode      : RESUME ($RESUME_DIR)"
@@ -483,25 +475,6 @@ if [ "$NEED_EXL3" = 1 ]; then
             log "  [FAIL] Could not download EXL3 for $name"
         fi
     done
-fi
-
-if [ "$HYBRID_NGL_PROBE" = 1 ] && [ "$DRY_RUN" != 1 ]; then
-    PROBE_LOG="/tmp/hybrid_ngl_probe.log"
-    banner "Hybrid unified -ngl probe (llama.cpp + Ollama engines)"
-    # N probe is load smoke only; skip long idle cool-down (downloads already finished).
-    log "Starting hybrid_ngl_probe.sh (no pre-probe GPU cool-down)..."
-    log "Running hybrid_ngl_probe.sh → $PROBE_LOG"
-    bash "$SCRIPT_DIR/hybrid_ngl_probe.sh" 2>&1 | tee "$PROBE_LOG"
-    N=$(grep -E '^UNIFIED_HYBRID_NGL=' "$PROBE_LOG" | tail -1 | cut -d= -f2)
-    if [ -z "$N" ] || [ "$N" -le 0 ] 2>/dev/null; then
-        echo "ERROR: hybrid -ngl probe did not yield UNIFIED_HYBRID_NGL"
-        exit 1
-    fi
-    log "Patching HYBRID_NGL_UNIFIED=$N in benchmark.sh"
-    sed -i "s/^HYBRID_NGL_UNIFIED=.*/HYBRID_NGL_UNIFIED=$N/" "$SCRIPT_DIR/benchmark.sh"
-    grep '^HYBRID_NGL_UNIFIED=' "$SCRIPT_DIR/benchmark.sh"
-    log "Hybrid N probe complete — run: bash benchmark.sh --suite hybrid --skip-build"
-    exit 0
 fi
 
 if [ "$PREFLIGHT_ONLY" = 1 ]; then
@@ -827,7 +800,7 @@ fi
 # ── Generate report.md ────────────────────────────────────────────────────────
 banner "Generating report.md"
 
-python3 "$SCRIPT_DIR/generate_report.py" "$BASE_ARTIFACT"
+python3 "$SCRIPT_DIR/lib/generate_report.py" "$BASE_ARTIFACT"
 
 if [ "${#SKIPPED_MODELS[@]}" -gt 0 ]; then
     echo ""

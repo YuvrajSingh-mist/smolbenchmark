@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "artifacts/rtx4050-gpu-20261216-0318"
 OUT_DIR = ROOT / "artifacts/charts"
 OUT_DIR.mkdir(parents=True, exist_ok=True)

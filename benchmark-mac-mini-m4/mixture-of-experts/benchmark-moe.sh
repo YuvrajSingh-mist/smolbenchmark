@@ -581,7 +581,7 @@ banner "Generating report.md"
 SKIPPED_STR=""
 for s in "${SKIPPED_MODELS[@]}"; do SKIPPED_STR="${SKIPPED_STR}${s}||"; done
 
-python3 "$SCRIPT_DIR/generate_report.py" "$BASE_ARTIFACT" "$SKIPPED_STR"
+python3 "$SCRIPT_DIR/lib/generate_report.py" "$BASE_ARTIFACT" "$SKIPPED_STR"
 
 banner "Done"
 echo "  Artifacts : $BASE_ARTIFACT"

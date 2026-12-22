@@ -16,7 +16,7 @@ import seaborn as sns
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 
-ROOT         = Path(__file__).parent
+ROOT         = Path(__file__).resolve().parent.parent
 LLAMACPP_DIR = ROOT / "artifacts/mac-m4-moe-20260704-0115/llamacpp"
 MLXLM_DIR    = ROOT / "artifacts/mac-m4-moe-20260712-1733/mlxlm"
 RUN_DIR      = LLAMACPP_DIR

@@ -2,12 +2,12 @@
 # Find unified hybrid -ngl / num_gpu for RTX 4050: one N for all hybrid MoE models;
 # per model N_fair = min(max_llamacpp, max_ollama); unified = min(N_fair) across models.
 set -euo pipefail
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/common.sh
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=common.sh
 source "$SCRIPT_DIR/lib/common.sh"
-# shellcheck source=engines/llamacpp.sh
+# shellcheck source=../engines/llamacpp.sh
 source "$SCRIPT_DIR/engines/llamacpp.sh"
-# shellcheck source=engines/ollama.sh
+# shellcheck source=../engines/ollama.sh
 source "$SCRIPT_DIR/engines/ollama.sh"
 
 LLAMACPP_BIN="${LLAMACPP_BIN:-$HOME/llama.cpp/build/bin/llama-server}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate report.md for a benchmark artifact directory.
 
-Usage: python3 generate_report.py <base_dir> [skipped_str]
+Usage: python3 lib/generate_report.py <base_dir> [skipped_str]
 """
 import re, sys, json, os, glob
 from datetime import datetime

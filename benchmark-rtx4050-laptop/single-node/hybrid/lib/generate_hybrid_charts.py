@@ -2,7 +2,7 @@
 """Charts for RTX 4050 laptop hybrid suite (llama.cpp + Ollama).
 
 Run from this folder after a completed hybrid artifact tree. Writes PNGs to
-artifacts/charts/hybrid_*.png (referenced by BLOG-hybrid.md). Only cells with
+artifacts/charts/hybrid_*.png (referenced by BLOG.md). Only cells with
 at least 18 valid requests are plotted; partial/timeout cells are excluded.
 
 tok/J and decode_power_W match generate_report.py: median nvidia-smi power.draw
@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
 ART = ROOT / "artifacts/rtx4050-hybrid-20261218-0609"
 OUT_DIR = ROOT / "artifacts/charts"
 OUT_DIR.mkdir(parents=True, exist_ok=True)

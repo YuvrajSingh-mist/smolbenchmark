@@ -25,7 +25,7 @@ import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent.parent
 LLAMACPP_DIR = ROOT / "artifacts/mac-m4-moe-20260704-0115/llamacpp"
 MLXLM_DIR    = ROOT / "artifacts/mac-m4-moe-20260712-1733/mlxlm"
 OUT_DIR = ROOT / "artifacts/charts"

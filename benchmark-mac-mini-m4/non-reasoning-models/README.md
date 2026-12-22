@@ -16,3 +16,13 @@ Harness: [`benchmark_non_reasoning.sh`](./benchmark_non_reasoning.sh). Parent se
 - **Server context:** `6144` tokens (Nemotron-Mini-4B is capped at `4096`, so `ctx=4096` cells are skipped → 117/120 cells)
 - **Canonical cell:** `ctx=4096, gen=1024`
 - **Key metric:** `output tok/J = OSL_p50 ÷ (decode_power_W × p50_decode_s)` — decode-phase energy only (`sudo powermetrics` Combined CPU+GPU+ANE rail)
+
+## Report and chart helpers
+
+The benchmark calls [`lib/generate_report.py`](lib/generate_report.py) to write the run’s `report.md`. To regenerate it manually from this suite folder:
+
+```bash
+python3 lib/generate_report.py <artifact-dir>
+```
+
+This suite has no chart generator.
