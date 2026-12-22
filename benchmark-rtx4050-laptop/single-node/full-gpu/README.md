@@ -19,24 +19,46 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 - **Power:** median `nvidia-smi power.draw` in decode windows (`profile_export.jsonl`) — **GPU only**, not laptop wall.
 - **tok/J (decode-phase):** `OSL_p50 / (decode_power_W × p50_decode_s)`.
 
-### Sweep
+## aiperf workload
 
-Mid/long-context grid (no 128–2k prompt points). Synthetic fixed-length prompts from aiperf; not a public dataset.
+| Setting | Value |
+|---|---|
+| Prompt tokens | 4096, 8192, 16384, 30720 |
+| Output tokens | 256, 512, 1024 |
+| Requests | 20 per cell, concurrency 1 |
+| Input | Synthetic fixed-length prompts; stddev 0, seed 42 |
+| Endpoint | Chat, streaming |
+| Context window | 32768 tokens |
+| Canonical cell | Prompt 30720 / output 1024 |
 
-| Prompt tokens | 4096 | 8192 | 16384 | 30720 |
-|---|---|---|---|---|
-| **Gen tokens** | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 |
+**156 cells per GGUF backend** (13 models × 12 combos); ExLlamaV3 runs the mapped models only. Each model/backend pass has 12 combos and 240 requests. Cells above a model’s native context limit are skipped.
 
-**12 combos per model** × **20 requests per combo** × **concurrency 1** = 240 aiperf measurements per model per backend pass.
+## Suites
 
-- **aiperf workload:** No external prompt dataset. Each cell sets `--synthetic-input-tokens-mean` and `--output-tokens-mean` to the `(ctx, gen)` pair, stddev `0`, `--endpoint-type chat`, streaming, concurrency `1`, `--random-seed 42`, `20` requests.
-- **Context window:** **`32768` max** (`-c` / Ollama `num_ctx`) — largest prompt **30720** + gen **1024** fits in 32k. No server ctx above 32k.
-- **Canonical cell:** `ctx=30720`, `gen=1024` — longest prompt and longest generation in this sweep (headline “best” comparisons on the leaderboard often pin here).
-- **Per-model caps:** if a model’s native `n_ctx` is smaller than the prompt length, that cell is **skipped** (logged, sweep continues).
-- **Suite size (`--suite gpu`):** 13 models — 6 non-reasoning (`lfm3-1.7b`, `lfm2.5-2.6b`, `granite4.1-3b`, `gemma4-e2b`, `qwen3.5-4b`, `qwen3.5-2b`), 4 MoE (`ling-3.0-tiny-7.9b-a1.3b`, `smallthinker-4b-a0.6b`, `trinity-nano`, `granite4-h-tiny`), and 3 Ternary-Bonsai (`ternary-bonsai-2-9b`, `ternary-bonsai-2-4b`, `ternary-bonsai-2-2b`) → **156 cells** per GGUF backend (models that fit **fully on 6 GB VRAM** at `-ngl 99`).
-- **`--backend all` (default):** runs **llama.cpp → Ollama → ExLlamaV3** on the selected suite(s), with cooldown between combos/models/backends. ExLlama only runs models with a mapped **EXL3-4bpw** pack; others are skipped for that backend only.
-- **Flow per model:** start server → **smoke** one short generation (unless `--skip-smoke`) → aiperf each `gen<G>/ctx<P>` folder → kill server. Failed cells are logged and skipped; re-run **`--resume <artifact-dir>`** with the same `--backend` / `--suite` flags to fill gaps (`profile_export_aiperf.json` present = done).
-- **Filters:** `--only <substring>` limits models; `--dry-run` prints the planned matrix without servers.
+- **Full GPU (`--suite gpu`):** GPU offload at `-ngl 99`; run from `full-gpu/`.
+- **Hybrid (`--suite hybrid`):** GPU + CPU/RAM offload at `-ngl 8` / `num_gpu 8`; run from `hybrid/`.
+
+`--backend all` runs llama.cpp → Ollama → ExLlamaV3, with cooldowns between cells, models, and backends. Use `--only <substring>` to filter models or `--dry-run` to preview the matrix.
+
+## Flow per model
+
+```mermaid
+flowchart TD
+    A[Start model server] --> B{Skip smoke test?}
+    B -->|No| C[Run a short generation]
+    B -->|Yes| D[Run aiperf for each gen / ctx cell]
+    C --> D
+    D --> E{Cell result}
+    E -->|Success| F[Save artifacts]
+    E -->|Failure| G[Log and skip cell]
+    F --> H{More cells?}
+    G --> H
+    H -->|Yes| D
+    H -->|No| I[Stop model server]
+```
+
+Resume with `--resume <artifact-dir>` and the same backend/suite flags. Cells with `profile_export_aiperf.json` are skipped.
+
 - **Hugging Face datasets (`--suite gpu`):** [llama.cpp dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-llamacpp-gpu) · [Ollama dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-ollama-gpu) · [ExLlamaV3 dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-exllamav3-gpu) · [GPU suite collection](https://huggingface.co/collections/YuvrajSingh9886/rtx-4050-laptop-gpu-suite-6b224addebdbbd4a921a579b).
 
 ## Quantization (fair comparison)
@@ -142,16 +164,26 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 1. **Cap:** aiperf defaults to `max_completion_tokens`; Ollama **0.40.x ignores it**. We pass `--use-legacy-max-tokens` → `max_tokens` → `num_predict`.
 2. **Ignore-EOS:** stock Ollama stops on EOG (no API). We wrap `~/.local/ollama/lib/ollama/llama-server` to inject `--ignore-eos` (same as llama.cpp). Modelfiles omit `PARAMETER stop` so string stops cannot truncate early either.
 
-## Candidate Models
+## Candidate models
 
-### `--suite gpu` (`-ngl 99`)
+| Model | Family | GGUF quant |
+|---|---|---|
+| LFM3-1.7B | Dense | Q4_K_M |
+| LFM2.5-2.6B | Dense | Q4_K_M |
+| Granite-4.1-3B | Dense | Q4_K_M |
+| Gemma-4-E2B-it | Dense | Q4_K_M |
+| Qwen3.5-4B | Dense | Q4_K_M |
+| Qwen3.5-2B | Dense | Q4_K_M |
+| Ling-3.0-Tiny-7.9B-A1.3B | MoE | Q4_K_M |
+| SmallThinker-4B-A0.6B | MoE | Q4_K_M |
+| Trinity-Nano-Preview | MoE | Q4_K_M |
+| Granite-4.0-H-Tiny | MoE | Q4_K_M |
+| Ternary-Bonsai-2-9B | Ternary | Q2_0 |
+| Ternary-Bonsai-2-4B | Ternary | Q2_0 |
+| Ternary-Bonsai-2-2B | Ternary | Q2_0 |
 
-**non-reasoning:** LFM3-1.7B, LFM2.5-2.6B, Granite-4.1-3B, Gemma-4-E2B-it, Qwen3.5-4B, Qwen3.5-2B
-
-**moe:** Ling-3.0-Tiny, SmallThinker-4B-A0.6B, Trinity-Nano-Preview, Granite-4.0-H-Tiny
-
-**ternary:** Ternary-Bonsai-2-9B / 2-4B / 2-2B (`Q2_0`)
-
+- llama.cpp and Ollama use the GGUF quants above.
+- ExLlamaV3 uses mapped EXL3-4bpw packs; models without a compatible pack are skipped.
 
 ## Usage
 

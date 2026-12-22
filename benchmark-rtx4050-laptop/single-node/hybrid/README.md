@@ -19,24 +19,45 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 - **Power:** median `nvidia-smi power.draw` in decode windows (`profile_export.jsonl`) — **GPU only**, not laptop wall.
 - **tok/J (decode-phase):** `OSL_p50 / (decode_power_W × p50_decode_s)`.
 
-### Sweep
+## aiperf workload
 
-Mid/long-context grid (no 128–2k prompt points). Synthetic fixed-length prompts from aiperf; not a public dataset.
+| Setting | Value |
+|---|---|
+| Prompt tokens | 4096, 8192, 16384, 30720 |
+| Output tokens | 256, 512, 1024 |
+| Requests | 20 per cell, concurrency 1 |
+| Input | Synthetic fixed-length prompts; stddev 0, seed 42 |
+| Endpoint | Chat, streaming |
+| Context window | 32768 tokens |
+| Canonical cell | Prompt 30720 / output 1024 |
 
-| Prompt tokens | 4096 | 8192 | 16384 | 30720 |
-|---|---|---|---|---|
-| **Gen tokens** | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 | 256, 512, 1024 |
+**144 cells** across llama.cpp and Ollama (6 models × 12 combos × 2 backends). Each model/backend pass has 12 combos and 240 requests. Cells above a model’s native context limit are skipped.
 
-**12 combos per model** × **20 requests per combo** × **concurrency 1** = 240 aiperf measurements per model per backend pass.
+## Suites
 
-- **aiperf workload:** No external prompt dataset. Each cell sets `--synthetic-input-tokens-mean` and `--output-tokens-mean` to the `(ctx, gen)` pair, stddev `0`, `--endpoint-type chat`, streaming, concurrency `1`, `--random-seed 42`, `20` requests.
-- **Context window:** **`32768` max** (`-c` / Ollama `num_ctx`) — largest prompt **30720** + gen **1024** fits in 32k. No server ctx above 32k.
-- **Canonical cell:** `ctx=30720`, `gen=1024` — longest prompt and longest generation in this sweep (headline “best” comparisons on the leaderboard often pin here).
-- **Per-model caps:** if a model’s native `n_ctx` is smaller than the prompt length, that cell is **skipped** (logged, sweep continues).
-- **Suite size (`--suite hybrid`):** 6 6 **oversized** models (`lfm2.5-8b-a1b`, `mellum2.1-12b-a2.5b`, `gemma-4-12b-it`, `ministral-3-14b-instruct-2512`, `ling-mini-2.0`, `gpt-oss-20b`) that need **6 GB VRAM + ~8 GB RAM** via partial `-ngl` (`HYBRID_NGL_UNIFIED=8`). **144 cells** across llama.cpp and Ollama (6 models × 12 combos × 2 backends).
-- **`--backend all` (default):** runs **llama.cpp → Ollama**, with a 15-minute cooldown between backends. ExLlamaV3 does not support this partial-offload suite.
-- **Flow per model:** start server → **smoke** one short generation (unless `--skip-smoke`) → aiperf each `gen<G>/ctx<P>` folder → kill server. Failed cells are logged and skipped; re-run **`--resume <artifact-dir>`** with the same `--backend` / `--suite` flags to fill gaps (`profile_export_aiperf.json` present = done).
-- **Filters:** `--only <substring>` limits models; `--dry-run` prints the planned matrix without servers.
+- **Full GPU (`--suite gpu`):** GPU offload at `-ngl 99`; run from `full-gpu/`.
+- **Hybrid (`--suite hybrid`):** GPU + CPU/RAM offload at `-ngl 8` / `num_gpu 8`; run from `hybrid/`.
+
+`--backend all` runs llama.cpp → Ollama, with a 15-minute backend cooldown. Use `--only <substring>` to filter models or `--dry-run` to preview the matrix.
+
+## Flow per model
+
+```mermaid
+flowchart TD
+    A[Start model server] --> B{Skip smoke test?}
+    B -->|No| C[Run a short generation]
+    B -->|Yes| D[Run aiperf for each gen / ctx cell]
+    C --> D
+    D --> E{Cell result}
+    E -->|Success| F[Save artifacts]
+    E -->|Failure| G[Log and skip cell]
+    F --> H{More cells?}
+    G --> H
+    H -->|Yes| D
+    H -->|No| I[Stop model server]
+```
+
+Resume with `--resume <artifact-dir>` and the same backend/suite flags. Cells with `profile_export_aiperf.json` are skipped.
 
 ## Quantization (fair comparison)
 
@@ -75,8 +96,6 @@ For fair backend comparisons, both stacks must share the same llama.cpp generati
 | **llama.cpp** | tag **`b13085`** (`LLAMACPP_REF`) | Exact build Ollama v0.40.22 vendors (`LLAMA_CPP_VERSION`) |
 | **Ollama** | **`v0.40.22`** (`REQUIRED_OLLAMA_VERSION`) | Same ggml/llama.cpp lineage; also ≥ the Q2_0 reader fix (0.40.6+) |
 
-Both are past **`b11556`**, so Ternary-Bonsai `Q2_0` is valid on either side.
-
 **Preflight auto-installs** when `--backend ollama|all` needs them (no sudo required for the happy path):
 
 - **Ollama** → downloads `ollama-linux-amd64.tar.zst` for the pin into `~/.local/ollama/` and puts it on `PATH`
@@ -113,43 +132,19 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 
 **Hugging Face artifacts:** [llama.cpp dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-llamacpp-hybrid) · [Ollama dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-ollama-hybrid).
 
-## Candidate Models
+## Candidate models
 
-### `--suite hybrid` (partial `-ngl` · 6 GB VRAM + system RAM)
+| Model | Family | GGUF quant |
+|---|---|---|
+| LFM2.5-8B-A1B | MoE | Q4_K_M |
+| Mellum2.1-12B-A2.5B-Thinking | MoE | Q4_K_M |
+| Gemma-4-12B-it | Dense | Q4_K_M |
+| Ministral-3-14B-Instruct-2512 | Dense | Q4_K_M |
+| Ling-mini-2.0 | MoE | Q4_K_M |
+| gpt-oss-20b | MoE | Q4_K_M |
 
-**Only models too large for full GPU** at `-c 32768` / `Q4_K_M` on this laptop. Do **not** put “fits on 6 GB alone” MoE here (e.g. OLMoE-7B Q4 ~4.2 GB, Nemotron-3-Nano-4B ~2.8 GB belong in **`--suite gpu`**, not hybrid).
-
-**In harness today (hybrid, 2025–2026 weights):** LFM2.5-8B-A1B, Mellum2.1, **Gemma-4-12b-it**, **Ministral-3-14B-Instruct-2512**, **Ling-mini-2.0**, **gpt-oss-20b** — **6 × 12 × 2 = 144 cells** @ **32k** ctx. **`HYBRID_NGL_UNIFIED=8`** (gpt-oss smoke policy; same `num_gpu` / `-ngl` on every hybrid row).
-
-**Not for 6+8 GB hybrid:** 30B-class MoE (Qwen3-30B-A3B, Nemotron-30B-A3B, Granite-H-Small — ~18–22 GB Q4 weights alone).
-
-| Model | `-ngl` / Ollama `num_gpu` | Notes |
-|--------|---------------------------|--------|
-| All hybrid rows | **`HYBRID_NGL_UNIFIED` (8)** | Same `-ngl` / `num_gpu` for fair “All” filter |
-
-**Unified N (fair “All” + cross-backend):** one integer in `benchmark.sh` for every hybrid row. Recompute with:
-
-```bash
-bash benchmark.sh --hybrid-ngl-probe   # optional N sweep; default hybrid N is HYBRID_NGL_UNIFIED=8
-bash benchmark.sh --suite hybrid --smoke-only --skip-build   # load + chat smoke all hybrid rows once
-```
-
-Hybrid **`ngl`** is **per-model** in `MODELS[]` (`99` → `HYBRID_NGL_UNIFIED` fallback). Optional probe: `bash benchmark.sh --hybrid-ngl-probe`.
-
-**Where values came from:** automated probe on this laptop (6 GB VRAM + ~8 GB RAM), not vendor recipes. Community practice for llama.cpp MoE on consumer GPUs is the same knob: raise `-ngl` until VRAM is full, accept CPU/RAM for the rest ([ggml `--gpu-layers` / `-ngl`](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), Ollama [`num_gpu`](https://github.com/ollama/ollama/blob/main/docs/modelfile.md)). There is no widely published “use exactly 22 for LFM2.5-8B on 4050” recipe; treat these as **harness constants** unless you re-smoke and pass `--ngl N`.
-
-**Per-backend flags (hybrid MoE — applied by `benchmark.sh`, not hand-tuned):**
-
-| | llama.cpp | Ollama | ExLlamaV3 / Tabby |
-|--|-----------|--------|-------------------|
-| GPU split | `-ngl <table>` | Modelfile `PARAMETER num_gpu <same>` | **Not used** — `--suite hybrid` runs **llama.cpp + Ollama only** (no ExLlama) |
-| Context | `-c 32768` | `num_ctx 32768` | `max_seq_len` / `cache_size` 32768 |
-| Decode fairness | `-fa 1 --temp 0 --ignore-eos --no-cache-prompt --cache-ram 0 --parallel 1` | `OLLAMA_FLASH_ATTENTION=1`, temp 0, `--ignore-eos` wrapper on vendored `llama-server` | `temperature.override: 0`, `max_batch_size: 1` |
-| Thinking off (LFM) | `--chat-template-kwargs '{"enable_thinking":false}'` | (no `think` param on v0.40.22) | n/a |
-
-
-**Ollama hybrid after a Modelfile fix:** `import_ollama_model` now runs `ollama rm local-<slug>` before each `ollama create`. To fix cells imported **before** `num_gpu` was added, remove stale tags once then resume: `ollama rm local-lfm2.5-8b-a1b local-mellum2.1-12b-a2.5b` and `bash benchmark.sh --backend ollama --suite hybrid --skip-build --resume <artifact-dir>` (or let the full `--suite hybrid` run hit Ollama after llamacpp).
-
+- 8 GPU layers were chosen after smoke tests; all six models use this setting, with the remaining layers in system RAM.
+- Backends: llama.cpp and Ollama.
 
 ## Usage
 
@@ -171,7 +166,6 @@ bash benchmark.sh --skip-build --resume artifacts/rtx4050-hybrid-YYYYMMDD-HHMM
 python3 lib/generate_hybrid_charts.py
 ```
 
-Optional layer probe: `bash benchmark.sh --hybrid-ngl-probe`. To smoke-test without aiperf, run `bash benchmark.sh --smoke-only --skip-build`.
 
 Auto-starts **tmux** session `rtx4050-bench` unless you are already inside tmux or use `--dry-run`. Artifacts are written under this folder; pass the moved artifact path when resuming an older run.
 

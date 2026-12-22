@@ -4,19 +4,32 @@ Benchmarks non-reasoning small LLMs on Raspberry Pi 5 using llama.cpp and Ollama
 
 Charts: [`artifacts/charts/`](./artifacts/charts/) · HF: [llamacpp](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-llamacpp), [ollama](https://huggingface.co/datasets/YuvrajSingh9886/raspberry-pi5-benchmark-ollama)
 
-## Overview & Sweep
+## Platform and backends
 
-- **Platform:** Raspberry Pi 5 (4-core Arm Cortex-A76 @ 2.4 GHz with `force_turbo=1` / `performance` governor; VideoCore VII GPU unused; 8 GB LPDDR4X; Raspberry Pi OS)
-- **Backends:** `llama.cpp` (CPU-only, BLIS/FLAME build, `LLAMA_ARG_THREADS=4`, `-c 2560`, `--parallel 1`) · `Ollama` **v0.24.0** (same local GGUFs, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_FLASH_ATTENTION=1`)
-- **Sweep:** `prompt ∈ {128, 512, 1024, 2048}` tok × `gen ∈ {64, 128, 256}` tok (**12 cells/model**) × **20 reqs/combo** (`--backend llamacpp|ollama|both`)
-- **aiperf workload:** Synthetic fixed-length prompts only (no external dataset); `--synthetic-input-tokens-mean` and `--output-tokens-mean` set to the `(ctx, gen)` pair, stddev `0`, `--endpoint-type chat`, streaming, concurrency `1`, `--random-seed 42`, `20` requests
-- **Server context:** `2560` tokens
-- **Canonical cell:** `ctx=2048, gen=256` (longest prompt × longest generation in this grid)
-- **Key metric:** `total tok/J = tok/s ÷ avg_power_W` over the full cell window (prefill + decode together) using `vcgencmd pmic_read_adc` (~10–15% under wall watts; not decode-only, do not cross-compare against Jetson/Mac/RTX decode-phase `tok/J`)
+- Raspberry Pi 5: 4-core Cortex-A76 at 2.4 GHz, 8 GB RAM, Raspberry Pi OS; CPU-only inference.
+- llama.cpp: BLIS/FLAME build, 4 threads. Ollama: pinned to v0.24.0, using the same GGUFs.
 
-### Models (`benchmark_all_cpu.sh`)
+## aiperf workload
 
-9 tiny dense models (`ctx=2560`; `gemma3-4b` is in the script's model list, while the 96-cell `llama.cpp` / `Ollama` artifact sets cover the 8 smaller models):
+| Setting | Value |
+|---|---|
+| Prompt tokens | 128, 512, 1024, 2048 |
+| Output tokens | 64, 128, 256 |
+| Requests | 20 per cell, concurrency 1 |
+| Input | Synthetic fixed-length prompts; stddev 0, seed 42 |
+| Endpoint | Chat, streaming |
+| Server context | 2560 tokens |
+| Canonical cell | Prompt 2048 / output 256 |
+
+12 cells per model/backend pass, 240 requests. The harness lists 9 models (108 cells/backend); published artifact sets cover 8 models (96 cells/backend), excluding Gemma-3-4B.
+
+## Metrics
+
+- Speed and latency: aiperf p50 tok/s, TTFT, and ITL.
+- Power: PMIC rail estimates from `vcgencmd pmic_read_adc`, sampled every 500 ms across the full cell.
+- Output tok/J: `tok/s ÷ avg_power_W`; this uses a different energy window from the Mac/RTX decode-phase metric.
+
+## Models
 
 | Model | Quant | Tokenizer |
 |---|---|---|
@@ -47,7 +60,7 @@ LLAMACPP_BIN=/path/to/llama-server bash benchmark_all_cpu.sh
 curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=0.24.0 sudo -E sh
 ```
 
-> **Why v0.24.0?** Versions 0.30.x introduced a `llama-quantize` validation regression that rejects the GGUFs for `gemma3-4b`, `lfm2.5-350m`, and `lfm2.5-1.2b` with the error `failed to validate GGUF with llama-quantize without compatibility patches`. v0.24.0 imports all 9 benchmark GGUFs successfully.
+The v0.24.0 pin supports all benchmark GGUF imports.
 
 Ollama imports the same local GGUF files — no separate model download needed.
 
@@ -57,7 +70,7 @@ The script starts its own `ollama serve` instance with these environment variabl
 
 | Variable | Value | Why |
 |---|---|---|
-| `OLLAMA_NUM_PARALLEL` | 1 | **Critical.** aiperf dispatches all requests near-simultaneously. Without this, Ollama processes multiple requests concurrently, collapsing measured throughput from ~24 tok/s to ~0.5 tok/s. |
+| `OLLAMA_NUM_PARALLEL` | 1 | One active request at a time. |
 | `OLLAMA_FLASH_ATTENTION` | 1 | Enables flash attention in the runner. |
 | `OLLAMA_MAX_LOADED_MODELS` | 1 | Prevents a second model loading between benchmarks and stealing RAM. |
 
@@ -65,10 +78,12 @@ These are set inline when the script starts Ollama — no manual configuration n
 
 ### aiperf (load generator, required)
 
+Use Python 3.11 or newer.
+
 ```bash
 python3 -m venv ~/aiperf-env
 source ~/aiperf-env/bin/activate
-pip install aiperf
+pip install "aiperf @ git+https://github.com/ai-dynamo/aiperf.git"
 ```
 
 The script tries `~/venv` first, then `~/aiperf-env`.
@@ -77,59 +92,24 @@ The script tries `~/venv` first, then `~/aiperf-env`.
 
 ```bash
 pip install huggingface_hub
-huggingface-cli login   # required for gated models (Llama-3.2, Gemma 3)
+hf auth login   # required for gated models (Llama-3.2, Gemma 3)
 ```
 
 Models are downloaded automatically on first run if the GGUF is missing from `~/gguf-models/`.
 
 
-## Reproducibility: clock locking
+## Clock settings
 
-The Pi 5 defaults to an `ondemand` CPU governor that scales between 1.5–2.4 GHz.
-Without locking clocks, thermal throttling and frequency variation make benchmark results unreproducible across runs.
+Set `arm_freq=2400` and `force_turbo=1` under `[all]` in `/boot/firmware/config.txt`, then reboot. Set the CPU governor to `performance` before running:
 
-The Pi 5 soft-throttles at 80 °C (−100 MHz/°C) and hard-throttles at 85 °C even with `force_turbo=1`.
-Check throttle history before and after a run:
 ```bash
-vcgencmd get_throttled   # 0x0 = clean; anything else = throttling has occurred since last reboot
+echo performance | sudo tee /sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+vcgencmd measure_clock arm
+vcgencmd get_throttled
 vcgencmd measure_temp
 ```
 
-### 1. Lock the clock frequency (runtime)
-
-Pin all 4 cores to 2400 MHz immediately without a reboot:
-```bash
-echo 2400000 | sudo tee /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq
-echo 2400000 | sudo tee /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq
-echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor
-```
-
-### 2. Persist across reboots
-
-**`/boot/firmware/config.txt`** — add under `[all]`:
-```ini
-# Lock CPU to 2400 MHz for benchmark reproducibility
-arm_freq=2400
-force_turbo=1
-```
-
-`force_turbo=1` pins the CPU at `arm_freq` and disables dynamic scaling. It does **not** void the warranty or set the OTP bit — that only happens if `over_voltage_*` is also set.
-
-**`/etc/tmpfiles.d/cpu-performance-governor.conf`** — create this file:
-```
-w /sys/devices/system/cpu/cpufreq/policy0/scaling_governor - - - - performance
-```
-
-This uses systemd-tmpfiles (the Pi OS mechanism) to apply the governor early in boot. The Pi 5 exposes all 4 cores under a single `policy0`.
-
-### Verify
-
-```bash
-cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor   # performance
-vcgencmd measure_clock arm                                   # ~2400000000
-vcgencmd get_throttled                                       # 0x0 after clean reboot
-```
-
+The benchmark checks temperature and throttling; it does not lock clocks. Use cooling and verify `get_throttled` is `0x0` before and after the run.
 
 ## llama.cpp build with BLIS
 
@@ -198,8 +178,20 @@ bash benchmark-raspberrypi5/benchmark_all_cpu.sh --resume DIR      # resume inte
 Results are written to `artifacts/blog-all-YYYYMMDD-HHMM/`.
 
 
-## Power measurement
+## Flow per model
 
-- **Sample:** `vcgencmd pmic_read_adc` every 500 ms → per-combo `power.log` under `gen<G>/ctx<C>/`.
-- **Watts:** sum of PMIC rail `I×V` (no `EXT5V` current → approximate; fine for relative tok/J).
-- **tok/J:** `tok/s ÷ avg_power_W` over the full cell (not decode-only; do not compare to Mac/Jetson decode tok/J).
+```mermaid
+flowchart TD
+    A[Start model server] --> B[Smoke test unless skipped]
+    B --> C[Run aiperf for each gen / ctx cell]
+    C --> D[Save metrics and telemetry]
+    D --> E{More cells?}
+    E -->|Yes| C
+    E -->|No| F[Stop model server]
+```
+
+Failed aiperf cells are logged and skipped. Resume with `--resume <artifact-dir>` and the same backend; cells with `profile_export_aiperf.json` are skipped.
+
+## Report helper
+
+The benchmark calls [`generate_report.py`](generate_report.py) to write `report.md`. Regenerate it with `python3 generate_report.py <artifact-dir>`. This folder has no chart generator.

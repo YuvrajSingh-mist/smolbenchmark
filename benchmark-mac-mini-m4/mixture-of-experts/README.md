@@ -7,26 +7,60 @@ Charts: [`artifacts/charts/`](./artifacts/charts/)
 
 Harness: [`benchmark-moe.sh`](./benchmark-moe.sh). Parent setup: [../README.md](../README.md).
 
-## Sweep & Workload
+## Platform and backends
 
-- **Platform:** Mac Mini M4 16 GB unified LPDDR5 (10-core CPU, 10-core Metal GPU, 16-core ANE unused), macOS Sequoia
-- **Backends:** `llama.cpp` (Metal, `-ngl 99 --parallel 1 -fa 1 --ignore-eos --no-cache-prompt --cache-ram 0`) · `MLX-LM` (`mlx_lm.server`, 4-bit, `--prompt-cache-size 0 --decode-concurrency 1`)
-- **Sweep:** `prompt ∈ {256, 512, 1024, 2048, 4096, 30720}` tok × `gen ∈ {256, 512, 1024}` tok (**18 cells/model**) × **20 reqs/combo**
-- **aiperf workload:** Synthetic prompts only (no external dataset); `--synthetic-input-tokens-mean` and `--output-tokens-mean` set to the `(ctx, gen)` pair, stddev `0`, `--endpoint-type chat`, streaming, concurrency `1`, `--random-seed 42`, `20` requests
-- **Server context:** `32768` tokens
-- **Canonical cell:** `ctx=30720, gen=1024`
-- **Key metric:** `output tok/J = OSL_p50 ÷ (decode_power_W × p50_decode_s)` — decode-phase energy only (`sudo powermetrics` Combined CPU+GPU+ANE rail)
+- Mac Mini M4, 16 GB unified memory, macOS Sequoia.
+- llama.cpp: Metal, GGUF Q4_K_M. MLX-LM: 4-bit weights.
+- Single-user serving; prompt caching disabled.
+
+## aiperf workload
+
+| Setting | Value |
+|---|---|
+| Prompt tokens | 256, 512, 1024, 2048, 4096, 30720 |
+| Output tokens | 256, 512, 1024 |
+| Requests | 20 per cell, concurrency 1 |
+| Input | Synthetic fixed-length prompts; stddev 0, seed 42 |
+| Endpoint | Chat, streaming |
+| Server context | 32768 tokens |
+| Canonical cell | Prompt 30720 / output 1024 |
+
+18 cells per model/backend pass, 360 requests.
+
+Planned coverage: 108 llama.cpp cells (6 × 18) and 54 MLX-LM cells (3 × 18).
 
 ## Models
 
-| Model | Quant | Server ctx | llama.cpp | MLX-LM | Notes |
-|---|---|---|---|---|---|
-| `smallthinker-4b-a0.6b` | Q4_K_M | 32768 | Yes (18 cells) | — | No published 4-bit MLX conversion |
-| `trinity-nano` | Q4_K_M / 4-bit | 32768 | Yes (18 cells) | Yes (18 cells) | Shared across both backends |
-| `granite4-h-tiny` | Q4_K_M / 4-bit | 32768 | Yes (18 cells) | Yes (18 cells) | Shared across both backends |
-| `lfm2.5-8b-a1b` | Q4_K_M / 4-bit | 32768 | Yes (18 cells) | Yes (18 cells) | Shared across both backends |
-| `gemma4-e2b` | Q4_K_M | 32768 | Yes (18 cells) | — | MLX VLM-nested weights require `mlx_vlm.server` |
-| `gemma4-e4b` | Q4_K_M | 32768 | Yes (18 cells) | — | MLX VLM-nested weights require `mlx_vlm.server` |
+| Model | GGUF quant | MLX-LM |
+|---|---|---|
+| `smallthinker-4b-a0.6b` | Q4_K_M | — |
+| `trinity-nano` | Q4_K_M | 4-bit |
+| `granite4-h-tiny` | Q4_K_M | 4-bit |
+| `lfm2.5-8b-a1b` | Q4_K_M | 4-bit |
+| `gemma4-e2b` | Q4_K_M | — |
+| `gemma4-e4b` | Q4_K_M | — |
+
+- MLX-LM runs only models with compatible mapped weights.
+
+## Metrics
+
+- Speed and latency: aiperf p50 tok/s, TTFT, ITL, and E2E.
+- Power: `powermetrics` Combined CPU+GPU+ANE rail, measured during decode.
+- Output tok/J: `OSL_p50 / (decode_power_W × p50_decode_s)`.
+
+## Flow per model
+
+```mermaid
+flowchart TD
+    A[Start model server] --> B[Smoke test unless skipped]
+    B --> C[Run aiperf for each gen / ctx cell]
+    C --> D[Save metrics and telemetry]
+    D --> E{More cells?}
+    E -->|Yes| C
+    E -->|No| F[Stop model server]
+```
+
+An aiperf failure stops the Mac run. Resume with `--resume <artifact-dir>` and the same backend; completed cells are skipped.
 
 ## Report and chart helpers
 
