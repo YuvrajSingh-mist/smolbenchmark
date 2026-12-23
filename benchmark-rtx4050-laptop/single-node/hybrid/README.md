@@ -62,85 +62,17 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 
 `--backend all` runs llama.cpp → Ollama, with a 15-minute backend cooldown. Use `--only <substring>` to filter models or `--dry-run` to preview the matrix.
 
-## Benchmark execution flow
+## Benchmark architecture
 
-The following diagrams follow the [runner](benchmark.sh), its [engine helpers](engines/), and the [report generator](lib/generate_report.py). They separate model setup, the per-cell request/telemetry loop, and offline energy aggregation.
+![Benchmark components and measurement data flow](../docs/hybrid-architecture.svg)
 
-### 1. Plan the run and prepare a model
+The harness runs one backend at a time. aiperf sends chat requests and records the token stream; hardware monitoring captures a separate telemetry stream. After the run, analysis joins the saved measurements to calculate metrics. Full GPU inference uses llama.cpp, Ollama or ExLlamaV3; the hybrid suite uses llama.cpp or Ollama with CPU/RAM offload.
 
-```mermaid
-flowchart TD
-    A["Parse CLI; select suite, backend and model filter<br/>Create artifact path or reuse --resume directory"] --> B{"--dry-run?"}
-    B -->|Yes| C["Print selected models and prompt/output grid<br/>No servers, requests or report"]
-    B -->|No| D["Check GPU/VRAM, available RAM, aiperf/hf and toolchain<br/>Prepare selected engines; build llama.cpp unless --skip-build"]
-    D --> E["Resolve selected weights<br/>Download missing mapped GGUF files"]
-    E --> F["Enter backend then model loops<br/>Apply suite and --only filters"]
-    F --> G{"Selected backend"}
-    G -->|llama.cpp| H["Require GGUF; launch CUDA llama-server<br/>-ngl 8; flash attention; no prompt cache; ignore EOS"]
-    G -->|Ollama| I["Require same GGUF; ensure daemon is running<br/>Import Modelfile with num_gpu 8<br/>Warm model with a one-token request"]
-    H --> J{"Startup/readiness succeeds?"}
-    I --> J
-    J -->|No| K["Log skipped model; clean up where applicable<br/>Continue to next model"]
-    J -->|Yes| L{"Smoke test enabled?"}
-    L -->|Yes| M{"Short generation succeeds?"}
-    M -->|No| K
-    M -->|Yes| N{"--smoke-only?"}
-    L -->|--skip-smoke| N
-    N -->|Yes| O["Unload/stop model; cooldown; continue<br/>Exit after smoke summary; no benchmark report"]
-    N -->|No| P["Run this model's generation × prompt cells<br/>See diagram 2"]
-```
+### Decode-energy boundary
 
-Hybrid uses llama.cpp → Ollama when both are selected. Partial offload leaves work on the CPU/RAM; ExLlamaV3 is excluded because this harness has no corresponding layer-split path.
+![Request phases and the GPU energy measurement interval](../docs/decode-energy-window.svg)
 
-### 2. Execute a cell and capture telemetry
-
-```mermaid
-flowchart TD
-    A["For GEN = 256, 512, 1024<br/>For prompt = 4096, 8192, 16384, 30720"] --> B{"profile_export_aiperf.json<br/>already exists in cell directory?"}
-    B -->|Yes| C["Skip cell: presence-based resume<br/>No request-quality revalidation"]
-    B -->|No| D{"Prompt length below<br/>model server context limit?"}
-    D -->|No| C
-    D -->|Yes| E{"Backend alive or recovery succeeds?<br/>llama.cpp/Tabby: ensure server<br/>Ollama: probe daemon and recover"}
-    E -->|No| F["Log model failure; abandon remaining cells<br/>Stop/unload model and advance"]
-    E -->|Yes| G["Write combo_info.json<br/>Backend, model, family, quant, offload, GEN, prompt"]
-    G --> H["Start concurrent telemetry<br/>nvidia-smi: power, temperature, SM clock, VRAM<br/>Server PID RSS; approximately 50 ms sampling"]
-    H --> I["aiperf sends synthetic fixed-length chat prompts<br/>Streaming; concurrency 1; 20 requests by default<br/>Prompt stddev 0; seed 42; target GEN tokens"]
-    I --> J["Backend performs prefill, then streams generated tokens<br/>aiperf records per-request timing and actual output length"]
-    J --> K{"aiperf command succeeds?"}
-    K -->|No / timeout| L["Log failure; retain whatever artifacts were exported<br/>Continue sweep; do not abort the whole run"]
-    K -->|Yes| M["Retain aggregate JSON/CSV and request JSONL"]
-    L --> N["Stop RSS and GPU telemetry"]
-    M --> N
-    N --> O["10 s cooldown if not the last grid position"]
-    O --> Q{"More cells for this model?"}
-    C --> Q
-    Q -->|Yes| A
-    Q -->|No| R["Stop llama.cpp/Tabby or unload Ollama model<br/>30 s model cooldown; advance model"]
-    R --> S["After model loop, advance backend<br/>900 s between backends; stop servers before switching"]
-```
-
-Ollama uses legacy `max_tokens`, an empty stop list, and an ignore-EOS server wrapper to reduce output-length differences versus llama.cpp. The normal request timeout is 180 s; actual OSL is still measured rather than assumed to equal GEN. `--no-power` disables GPU telemetry, so energy cannot be calculated. Startup and smoke failures skip a model; a failed aiperf command continues to the next cell. An exported aggregate JSON is enough to skip that cell on a later resume, even if it contains only partial requests.
-
-### 3. Turn saved samples into a report
-
-```mermaid
-flowchart TD
-    A["Sweep finishes with benchmarked models<br/>benchmark.sh calls lib/generate_report.py"] --> B["Read aggregate aiperf exports<br/>Report p50 throughput, TTFT, ITL and request latency"]
-    A --> C["Read each request's JSONL timing and token count<br/>Read timestamped nvidia_smi.log power samples"]
-    C --> D["Compute first-token timestamp<br/>request_start_ns + TTFT_ms × 1e6<br/>Interval ends at request_end_ns"]
-    D --> E{"Valid timing and token count;<br/>power brackets both boundaries;<br/>no sample gap above 1 s?"}
-    E -->|No| F["Exclude request from energy aggregation<br/>No median-power or request-start fallback"]
-    E -->|Yes| G["Interpolate power at interval boundaries<br/>Integrate trapezoids to estimate request GPU joules"]
-    G --> H["Sum matched request tokens, joules and durations<br/>tok/J = summed tokens / summed joules<br/>Decode W = summed joules / summed seconds"]
-    F --> I["Record matched/eligible request coverage<br/>Unavailable energy is displayed as a dash"]
-    H --> I
-    B --> J["Write artifact-directory report.md<br/>Include whole-cell memory/thermal maxima"]
-    I --> J
-    K["Separate manual step: run chart generator in lib/<br/>Configured artifact directory supplies chart data"] --> L["Recompute energy using the same energy.py helper<br/>Write artifacts/charts PNGs"]
-    C -.-> K
-```
-
-Report generation runs after the sweep, not after each cell. A dry run, smoke-only run, or run with no benchmarked models exits without generating this report. Charts are a separate manual command; the benchmark does not automatically generate them or publish results. GPU energy excludes CPU/RAM power, especially relevant to hybrid offload. The token numerator includes the first token although its generation precedes the measured interval.
+Only first-token-to-completion intervals with valid request data and sufficient power coverage contribute to energy aggregation. The [Metrics](#metrics) and [Methodology](#methodology) tables define the calculation; the [runner](benchmark.sh) and [engine helpers](engines/) contain operational details. Report generation follows the run; charts are generated separately.
 
 ## Quantization (fair comparison)
 
