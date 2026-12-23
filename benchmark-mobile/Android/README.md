@@ -26,6 +26,16 @@ Features: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp
 
 ---
 
+## Metrics
+
+| Metric | Description |
+|---|---|
+| Output throughput (tok/s) | aiperf output token throughput; see generated report for summary statistics. |
+| TTFT (ms) | Time to first token. |
+| ITL (ms) | Inter-token latency. |
+| Thermals | Device thermal readings recorded alongside each cell. |
+| Output tok/J | Not computed by the current mobile report generator. |
+
 ## Host Requirements
 
 | Tool | Install |

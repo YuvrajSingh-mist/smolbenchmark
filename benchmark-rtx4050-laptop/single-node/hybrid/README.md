@@ -15,8 +15,31 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 
 ## Metrics
 
-- **Speed / latency:** aiperf p50 (`tok/s`, `TTFT`, `ITL`, `E2E`), 20 requests, concurrency 1.
-**GPU decode energy (revised 2026-12-23):** For each valid request, start at `request_start_ns + time_to_first_token × 1e6` (TTFT is in milliseconds) and end at `request_end_ns`. Integrate `nvidia-smi power.draw` using trapezoids, interpolating power at interval boundaries. Historical telemetry timestamps use `Asia/Kolkata`; set `RTX_TELEMETRY_TIMEZONE` for other recording timezones. No extrapolation, median-power substitution, or request-start fallback; intervals crossing telemetry gaps over 1 second are excluded. **tok/J = sum of matched request output_sequence_length / sum of matched request GPU joules**. **Decode W = total joules / total matched duration**, a time-weighted mean. Report coverage as matched/eligible requests. Token counts include the first token, whose generation energy precedes this interval. This is an estimate from sampled GPU power, not whole-laptop energy; CPU/RAM energy is excluded. Earlier median-power tok/J values are superseded.
+| Metric | Description |
+|---|---|
+| Output throughput (tok/s) | aiperf p50 output token throughput per user. |
+| TTFT (ms) | aiperf p50 time to first token. |
+| ITL (ms) | aiperf p50 inter-token latency. |
+| Request latency (ms) | aiperf p50 time from request start to completion. |
+| OSL (tokens) | Actual output sequence length; per-request counts are used for energy aggregation. |
+| Decode energy (J) | Trapezoidal integral of sampled GPU power over each matched first-token-to-completion interval. |
+| Decode power (W) | Total integrated GPU joules ÷ total matched decode seconds (time-weighted mean). |
+| Output tok/J | Sum of matched request output tokens ÷ sum of matched request GPU joules. |
+| Request coverage | Matched requests / eligible requests; intervals without valid timing, counts or power coverage are excluded. |
+| Power scope | GPU only (`nvidia-smi`); CPU, RAM and whole-laptop wall power are excluded. |
+
+## Methodology
+
+| Setting | Value |
+|---|---|
+| Requests | 20 per cell; concurrency 1. |
+| Decode interval | `request_start_ns + time_to_first_token × 1e6` → `request_end_ns`; per-request TTFT is in ms. |
+| Integration | Trapezoids with linearly interpolated boundary power; no extrapolation. |
+| Missing telemetry | Reject intervals crossing gaps over 1 s; no median-power substitution or request-start fallback. |
+| Telemetry timezone | Historical logs use `Asia/Kolkata`; set `RTX_TELEMETRY_TIMEZONE` for other recording timezones. |
+| Token convention | Includes the first token, whose generation energy precedes the measured interval. |
+| Energy interpretation | Estimate from sampled GPU power, not whole-system energy. Compare only matching power scopes and formulas. |
+| Revision | Integrated-power results supersede the earlier median-power tok/J estimate (2026-12-23). |
 
 ## aiperf workload
 

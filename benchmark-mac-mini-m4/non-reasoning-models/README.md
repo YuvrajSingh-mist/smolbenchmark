@@ -15,9 +15,14 @@ Harness: [`benchmark_non_reasoning.sh`](./benchmark_non_reasoning.sh). Parent se
 
 ## Metrics
 
-- Speed and latency: aiperf p50 tok/s, TTFT, ITL, and E2E.
-- Power: `powermetrics` Combined CPU+GPU+ANE rail, measured during decode.
-- Output tok/J: `OSL_p50 / (decode_power_W × p50_decode_s)`.
+| Metric | Description |
+|---|---|
+| Output throughput (tok/s) | aiperf p50 output token throughput per user. |
+| TTFT (ms) | aiperf p50 time to first token. |
+| ITL (ms) | aiperf p50 inter-token latency. |
+| Request latency (ms) | aiperf p50 time from request start to completion. |
+| Decode power (W) | `powermetrics` Combined CPU+GPU+ANE rail during decode; not whole-system wall power. |
+| Output tok/J | `OSL_p50 / (decode_power_W × p50_decode_s)`; existing decode-phase estimate, distinct from RTX integrated energy. |
 
 ## aiperf workload
 

@@ -12,9 +12,13 @@ Charts: [`artifacts/charts/`](./artifacts/charts/) · HF: [llamacpp](https://hug
 
 ## Metrics
 
-- Speed and latency: aiperf p50 tok/s, TTFT, and ITL.
-- Power: PMIC rail estimates from `vcgencmd pmic_read_adc`, sampled every 500 ms across the full cell.
-- Output tok/J: `tok/s ÷ avg_power_W`; this uses a different energy window from the Mac/RTX decode-phase metric.
+| Metric | Description |
+|---|---|
+| Output throughput (tok/s) | aiperf p50 output token throughput per user. |
+| TTFT (ms) | aiperf p50 time to first token. |
+| ITL (ms) | aiperf p50 inter-token latency. |
+| Power (W) | Pi PMIC rail estimate from `vcgencmd pmic_read_adc`, sampled every 500 ms and averaged across the full cell. |
+| Output tok/J | `tok/s ÷ avg_power_W`; whole-cell power window, distinct from Mac/RTX decode-phase metrics. |
 
 ## aiperf workload
 
