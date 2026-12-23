@@ -16,8 +16,7 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 ## Metrics
 
 - **Speed / latency:** aiperf p50 (`tok/s`, `TTFT`, `ITL`, `E2E`), 20 requests, concurrency 1.
-- **Power:** median `nvidia-smi power.draw` in decode windows (`profile_export.jsonl`) — **GPU only**, not laptop wall.
-- **tok/J (decode-phase):** `OSL_p50 / (decode_power_W × p50_decode_s)`.
+**GPU decode energy (revised 2026-12-23):** For each valid request, start at `request_start_ns + time_to_first_token × 1e6` (TTFT is in milliseconds) and end at `request_end_ns`. Integrate `nvidia-smi power.draw` using trapezoids, interpolating power at interval boundaries. Historical telemetry timestamps use `Asia/Kolkata`; set `RTX_TELEMETRY_TIMEZONE` for other recording timezones. No extrapolation, median-power substitution, or request-start fallback; intervals crossing telemetry gaps over 1 second are excluded. **tok/J = sum of matched request output_sequence_length / sum of matched request GPU joules**. **Decode W = total joules / total matched duration**, a time-weighted mean. Report coverage as matched/eligible requests. Token counts include the first token, whose generation energy precedes this interval. This is an estimate from sampled GPU power, not whole-laptop energy; CPU/RAM energy is excluded. Earlier median-power tok/J values are superseded.
 
 ## aiperf workload
 

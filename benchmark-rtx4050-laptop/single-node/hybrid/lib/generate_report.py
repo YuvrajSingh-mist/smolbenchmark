@@ -5,6 +5,7 @@ Usage: python3 lib/generate_report.py <base_dir>
 """
 import sys, json, os, glob, statistics
 from datetime import datetime
+from energy import TELEMETRY_TZ, decode_energy
 
 # Must stay aligned with EXL3_SOURCES in benchmark.sh (+ ingest_rtx4050_leaderboard.py).
 EXL3_PUBLISH_MODELS = frozenset({
@@ -24,7 +25,7 @@ def load_nvidia_smi(log_path):
         if len(parts) < 5:
             continue
         try:
-            ts = datetime.strptime(parts[0], "%Y/%m/%d %H:%M:%S.%f").timestamp()
+            ts = datetime.strptime(parts[0], "%Y/%m/%d %H:%M:%S.%f").replace(tzinfo=TELEMETRY_TZ).timestamp()
             pw = float(parts[1])
             temp = float(parts[2])
             clk = float(parts[3])
@@ -33,23 +34,6 @@ def load_nvidia_smi(log_path):
         except ValueError:
             continue
     return rows
-
-def load_decode_windows(jsonl_path):
-    wins = []
-    if not os.path.exists(jsonl_path):
-        return wins
-    for line in open(jsonl_path):
-        try:
-            d = json.loads(line)
-            # aiperf jsonl nests timing under metadata; older exports used top-level keys.
-            meta = d.get("metadata") if isinstance(d.get("metadata"), dict) else d
-            s = meta.get("request_ack_ns") or meta.get("request_start_ns")
-            e = meta.get("request_end_ns")
-            if s and e:
-                wins.append((s / 1e9, e / 1e9))
-        except Exception:
-            continue
-    return wins
 
 def load_rss_mb(rss_path):
     vals = []
@@ -80,21 +64,9 @@ def main(base_dir):
         e2e = (d.get("request_latency") or {}).get("p50")
 
         smi = load_nvidia_smi(os.path.join(cdir, "nvidia_smi.log"))
-        wins = load_decode_windows(os.path.join(cdir, "profile_export.jsonl"))
-        dec_pw = None
-        decode_matched = False
-        if smi and wins:
-            dec_samples = [r[1] for r in smi if any(a <= r[0] <= b for a, b in wins)]
-            if dec_samples:
-                dec_pw = statistics.median(dec_samples)
-                decode_matched = True
-        if dec_pw is None and smi:
-            dec_pw = statistics.median(r[1] for r in smi)
-
-        tok_j = None
-        if osl and dec_pw and tps and dec_pw > 0 and tps > 0:
-            p50_decode_s = osl / tps
-            tok_j = osl / (dec_pw * p50_decode_s)
+        energy = decode_energy(cdir, smi)
+        dec_pw, tok_j = energy["power_w"], energy["tok_j"]
+        decode_matched = energy["matched_requests"] > 0
 
         peak_vram = max((r[4] for r in smi), default=None)
         peak_temp = max((r[2] for r in smi), default=None)
@@ -117,6 +89,7 @@ def main(base_dir):
             "e2e_ms": e2e,
             "dec_pw": dec_pw,
             "decode_matched": decode_matched,
+            "energy": energy,
             "vram_mb": peak_vram,
             "rss_mb": peak_rss,
             "temp_c": peak_temp,
@@ -133,8 +106,8 @@ def main(base_dir):
         "- **llama.cpp / Ollama GGUF:** dense + moe = `Q4_K_M` for every model; ternary family = native `Q2_0` (do not cross-compare bit-width with Q4_K_M).",
         "- **ExLlamaV3:** `EXL3-4bpw` (~4 bits/weight) for every mapped model — closest fair match to Q4_K_M.",
         "",
-        "| Backend | Model | Suite | Family | Quant | -ngl | ctx | gen | tok/s (p50) | tok/J (decode) | TTFT (ms) | ITL (ms) | Decode W | Peak VRAM (MB) | Peak RSS (MB) | Peak GPU C | Avg SM MHz |",
-        "|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Backend | Model | Suite | Family | Quant | -ngl | ctx | gen | tok/s (p50) | tok/J (decode) | TTFT (ms) | ITL (ms) | Decode W (time-weighted) | Matched / eligible requests | Decode J | Peak VRAM (MB) | Peak RSS (MB) | Peak GPU C | Avg SM MHz |",
+        "|---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     def f(v, n=1):
         return "-" if v is None else f"{v:.{n}f}"
@@ -143,14 +116,19 @@ def main(base_dir):
         lines.append(
             f"| {c['backend']} | {c['model']} | {c['suite']} | {c['family']} | {c['quant']} | {c['ngl']} | {c['ctx']} | {c['gen']} | "
             f"{f(c['tok_s'],2)} | {f(c['tok_j'],3)} | {f(c['ttft_ms'],1)} | {f(c['itl_ms'],2)} | "
-            f"{f(c['dec_pw'],1)} | {f(c['vram_mb'],0)} | {f(c['rss_mb'],0)} | {f(c['temp_c'],0)} | {f(c['clk_mhz'],0)} |"
+            f"{f(c['dec_pw'],1)} | {c['energy']['matched_requests']}/{c['energy']['eligible_requests']} | {f(c['energy']['energy_j'],3)} | {f(c['vram_mb'],0)} | {f(c['rss_mb'],0)} | {f(c['temp_c'],0)} | {f(c['clk_mhz'],0)} |"
         )
 
     matched = sum(1 for c in cells if c.get("decode_matched"))
     lines += [
         "",
         f"_Decode W matched request windows for {matched}/{len(cells)} cells "
-        f"(else falls back to median of full nvidia-smi window)._",
+        f"using first-token-to-completion integration; no power/timing fallback._",
+        "tok/J = summed output_sequence_length / summed integrated GPU joules over matched requests. "
+        "First token = request_start_ns + per-request time_to_first_token (ms). "
+        "Power uses trapezoids and interpolated boundaries; no extrapolation; gaps >1 s are rejected. "
+        "Decode W = total joules / total matched duration. Counts show coverage; unmatched requests are excluded. "
+        "Tokens include the first token (whose generation energy precedes this interval). GPU only; sampled-energy estimate.",
         "",
     ]
 

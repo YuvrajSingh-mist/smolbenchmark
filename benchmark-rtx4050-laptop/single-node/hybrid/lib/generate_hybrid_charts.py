@@ -5,14 +5,14 @@ Run from this folder after a completed hybrid artifact tree. Writes PNGs to
 artifacts/charts/hybrid_*.png (referenced by BLOG.md). Only cells with
 at least 18 valid requests are plotted; partial/timeout cells are excluded.
 
-tok/J and decode_power_W match generate_report.py: median nvidia-smi power.draw
-in request windows from profile_export.jsonl (same window definition as the
-GPU suite report; on hybrid long-prefill rows this can include prefill time).
+tok/J = total matched output tokens / integrated GPU joules.
+Power is time-weighted over first-token-to-completion intervals.
 """
 
 import json
 import statistics
 from datetime import datetime
+from energy import TELEMETRY_TZ, decode_energy
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -68,30 +68,11 @@ def load_nvidia_smi(log_path):
         if len(parts) < 5:
             continue
         try:
-            ts = datetime.strptime(parts[0], "%Y/%m/%d %H:%M:%S.%f").timestamp()
+            ts = datetime.strptime(parts[0], "%Y/%m/%d %H:%M:%S.%f").replace(tzinfo=TELEMETRY_TZ).timestamp()
             rows.append((ts, float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4])))
         except ValueError:
             continue
     return rows
-
-
-def load_decode_windows(jsonl_path):
-    wins = []
-    if not jsonl_path.exists():
-        return wins
-    for line in jsonl_path.read_text().splitlines():
-        if not line.strip():
-            continue
-        try:
-            d = json.loads(line)
-            meta = d.get("metadata") if isinstance(d.get("metadata"), dict) else d
-            s = meta.get("request_ack_ns") or meta.get("request_start_ns")
-            e = meta.get("request_end_ns")
-            if s and e:
-                wins.append((s / 1e9, e / 1e9))
-        except Exception:
-            continue
-    return wins
 
 
 def compute_decode_power_and_tok_j(combo_dir, d):
@@ -101,18 +82,8 @@ def compute_decode_power_and_tok_j(combo_dir, d):
     tps = p50("output_token_throughput_per_user")
     osl = p50("output_sequence_length")
     smi = load_nvidia_smi(combo_dir / "nvidia_smi.log")
-    wins = load_decode_windows(combo_dir / "profile_export.jsonl")
-    dec_pw = None
-    if smi and wins:
-        dec_samples = [r[1] for r in smi if any(a <= r[0] <= b for a, b in wins)]
-        if dec_samples:
-            dec_pw = statistics.median(dec_samples)
-    if dec_pw is None and smi:
-        dec_pw = statistics.median(r[1] for r in smi)
-    tok_j = None
-    if osl and dec_pw and tps and dec_pw > 0 and tps > 0:
-        p50_decode_s = osl / tps
-        tok_j = osl / (dec_pw * p50_decode_s)
+    energy = decode_energy(combo_dir, smi)
+    dec_pw, tok_j = energy["power_w"], energy["tok_j"]
     peak_vram = max((r[4] for r in smi), default=None)
     return dec_pw, tok_j, peak_vram, osl, tps
 
