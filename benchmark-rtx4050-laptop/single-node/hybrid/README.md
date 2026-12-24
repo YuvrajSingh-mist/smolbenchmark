@@ -66,13 +66,13 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 
 ![Benchmark components and measurement data flow](../docs/hybrid-architecture.svg)
 
-The harness runs one backend at a time. aiperf sends chat requests and records the token stream; hardware monitoring captures a separate telemetry stream. After the run, analysis joins the saved measurements to calculate metrics. Full GPU inference uses llama.cpp, Ollama or ExLlamaV3; the hybrid suite uses llama.cpp or Ollama with CPU/RAM offload.
+We test llama.cpp and Ollama separately, splitting inference across GPU and CPU/RAM. Request timings and GPU telemetry feed the report and charts.
 
 ### Decode-energy boundary
 
 ![Request phases and the GPU energy measurement interval](../docs/decode-energy-window.svg)
 
-Only first-token-to-completion intervals with valid request data and sufficient power coverage contribute to energy aggregation. The [Metrics](#metrics) and [Methodology](#methodology) tables define the calculation; the [runner](benchmark.sh) and [engine helpers](engines/) contain operational details. Report generation follows the run; charts are generated separately.
+We integrate GPU power from the first token to completion. tok/J uses matched tokens ÷ matched GPU joules; CPU/RAM energy is excluded.
 
 ## Quantization (fair comparison)
 
