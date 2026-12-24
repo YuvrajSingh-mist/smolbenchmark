@@ -6,6 +6,20 @@ This folder contains the hybrid GPU + CPU harness, engine helpers, report and ch
 
 Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-of-experts/benchmark-moe.sh).
 
+## Candidate models
+
+| Model | Family | GGUF quant |
+|---|---|---|
+| LFM2.5-8B-A1B | MoE | Q4_K_M |
+| Mellum2.1-12B-A2.5B-Thinking | MoE | Q4_K_M |
+| Gemma-4-12B-it | Dense | Q4_K_M |
+| Ministral-3-14B-Instruct-2512 | Dense | Q4_K_M |
+| Ling-mini-2.0 | MoE | Q4_K_M |
+| gpt-oss-20b | MoE | Q4_K_M |
+
+- 8 GPU layers were chosen after smoke tests; all six models use this setting, with the remaining layers in system RAM.
+- Backends: llama.cpp and Ollama.
+
 ## Hardware Target
 - **GPU:** NVIDIA GeForce RTX 4050 Laptop GPU (6 GB GDDR6 VRAM, Ada Lovelace `SM_89`)
 - **System RAM:** 8 GB free RAM available for partial MoE expert offload (`-ngl`, llama.cpp / Ollama)
@@ -54,6 +68,16 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 | Canonical cell | Prompt 30720 / output 1024 |
 
 **144 cells** across llama.cpp and Ollama (6 models × 12 combos × 2 backends). Each model/backend pass has 12 combos and 240 requests. Cells above a model’s native context limit are skipped.
+
+## Hardware collection by machine/backend
+
+| Machine / backends | Power and temperature | Memory |
+|---|---|---|
+| **RTX laptop:** llama.cpp CUDA, Ollama, ExLlamaV3/TabbyAPI where supported | `nvidia-smi`: GPU power, temperature, clocks and VRAM; nominal **50 ms** power sampling | Separate nominal 50 ms RSS poller |
+| **Mac minis:** llama.cpp Metal, MLX-LM | `powermetrics`: combined **CPU + GPU + ANE** power; configured **50 ms** | Separate nominal 50 ms process-RSS poller |
+| **Jetson:** llama.cpp CUDA, Ollama, Bonsai; llama.cpp RPC for cluster suites | `tegrastats`: power rails, temperatures, clocks and system activity; inspected scripts use **500 ms** | Tegrastats system RAM readings are not equivalent to model-process RSS |
+| **Current Pi:** Cactus v1.14, llama.cpp, llama.cpp + KleidiAI | Separate sampler reads PMIC rail current/voltage, temperature and clocks; targets **50 ms** | Timestamped primary RSS, summed process-tree RSS and swap |
+| **Android:** CPU/Vulkan and other device-specific pipelines | Android thermal readings; battery current/voltage polling in the inspected script is **2 seconds** | Device-specific memory collection; not automatically comparable with desktop RSS |
 
 ## Suites
 
@@ -146,20 +170,6 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 
 
 **Hugging Face artifacts:** [llama.cpp dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-llamacpp-hybrid) · [Ollama dataset](https://huggingface.co/datasets/YuvrajSingh9886/rtx4050-laptop-benchmark-ollama-hybrid).
-
-## Candidate models
-
-| Model | Family | GGUF quant |
-|---|---|---|
-| LFM2.5-8B-A1B | MoE | Q4_K_M |
-| Mellum2.1-12B-A2.5B-Thinking | MoE | Q4_K_M |
-| Gemma-4-12B-it | Dense | Q4_K_M |
-| Ministral-3-14B-Instruct-2512 | Dense | Q4_K_M |
-| Ling-mini-2.0 | MoE | Q4_K_M |
-| gpt-oss-20b | MoE | Q4_K_M |
-
-- 8 GPU layers were chosen after smoke tests; all six models use this setting, with the remaining layers in system RAM.
-- Backends: llama.cpp and Ollama.
 
 ## Usage
 

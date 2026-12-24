@@ -6,6 +6,27 @@ This folder contains the full GPU harness, engine helpers, report and chart gene
 
 Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-of-experts/benchmark-moe.sh).
 
+## Candidate models
+
+| Model | Family | GGUF quant |
+|---|---|---|
+| LFM3-1.7B | Dense | Q4_K_M |
+| LFM2.5-2.6B | Dense | Q4_K_M |
+| Granite-4.1-3B | Dense | Q4_K_M |
+| Gemma-4-E2B-it | Dense | Q4_K_M |
+| Qwen3.5-4B | Dense | Q4_K_M |
+| Qwen3.5-2B | Dense | Q4_K_M |
+| Ling-3.0-Tiny-7.9B-A1.3B | MoE | Q4_K_M |
+| SmallThinker-4B-A0.6B | MoE | Q4_K_M |
+| Trinity-Nano-Preview | MoE | Q4_K_M |
+| Granite-4.0-H-Tiny | MoE | Q4_K_M |
+| Ternary-Bonsai-2-9B | Ternary | Q2_0 |
+| Ternary-Bonsai-2-4B | Ternary | Q2_0 |
+| Ternary-Bonsai-2-2B | Ternary | Q2_0 |
+
+- llama.cpp and Ollama use the GGUF quants above.
+- ExLlamaV3 uses mapped EXL3-4bpw packs; models without a compatible pack are skipped.
+
 ## Hardware Target
 - **GPU:** NVIDIA GeForce RTX 4050 Laptop GPU (6 GB GDDR6 VRAM, Ada Lovelace `SM_89`)
 - **System RAM:** 8 GB free RAM available for partial MoE expert offload (`-ngl`, llama.cpp / Ollama)
@@ -54,6 +75,16 @@ Adapted from the [Mac Mini MoE harness](../../../benchmark-mac-mini-m4/mixture-o
 | Canonical cell | Prompt 30720 / output 1024 |
 
 **156 cells per GGUF backend** (13 models × 12 combos); ExLlamaV3 runs the mapped models only. Each model/backend pass has 12 combos and 240 requests. Cells above a model’s native context limit are skipped.
+
+## Hardware collection by machine/backend
+
+| Machine / backends | Power and temperature | Memory |
+|---|---|---|
+| **RTX laptop:** llama.cpp CUDA, Ollama, ExLlamaV3/TabbyAPI where supported | `nvidia-smi`: GPU power, temperature, clocks and VRAM; nominal **50 ms** power sampling | Separate nominal 50 ms RSS poller |
+| **Mac minis:** llama.cpp Metal, MLX-LM | `powermetrics`: combined **CPU + GPU + ANE** power; configured **50 ms** | Separate nominal 50 ms process-RSS poller |
+| **Jetson:** llama.cpp CUDA, Ollama, Bonsai; llama.cpp RPC for cluster suites | `tegrastats`: power rails, temperatures, clocks and system activity; inspected scripts use **500 ms** | Tegrastats system RAM readings are not equivalent to model-process RSS |
+| **Current Pi:** Cactus v1.14, llama.cpp, llama.cpp + KleidiAI | Separate sampler reads PMIC rail current/voltage, temperature and clocks; targets **50 ms** | Timestamped primary RSS, summed process-tree RSS and swap |
+| **Android:** CPU/Vulkan and other device-specific pipelines | Android thermal readings; battery current/voltage polling in the inspected script is **2 seconds** | Device-specific memory collection; not automatically comparable with desktop RSS |
 
 ## Suites
 
@@ -176,27 +207,6 @@ This sweep is a **non-reasoning throughput** run. Dense models are plain instruc
 **Ollama output length (fair vs llama.cpp):**
 1. **Cap:** aiperf defaults to `max_completion_tokens`; Ollama **0.40.x ignores it**. We pass `--use-legacy-max-tokens` → `max_tokens` → `num_predict`.
 2. **Ignore-EOS:** stock Ollama stops on EOG (no API). We wrap `~/.local/ollama/lib/ollama/llama-server` to inject `--ignore-eos` (same as llama.cpp). Modelfiles omit `PARAMETER stop` so string stops cannot truncate early either.
-
-## Candidate models
-
-| Model | Family | GGUF quant |
-|---|---|---|
-| LFM3-1.7B | Dense | Q4_K_M |
-| LFM2.5-2.6B | Dense | Q4_K_M |
-| Granite-4.1-3B | Dense | Q4_K_M |
-| Gemma-4-E2B-it | Dense | Q4_K_M |
-| Qwen3.5-4B | Dense | Q4_K_M |
-| Qwen3.5-2B | Dense | Q4_K_M |
-| Ling-3.0-Tiny-7.9B-A1.3B | MoE | Q4_K_M |
-| SmallThinker-4B-A0.6B | MoE | Q4_K_M |
-| Trinity-Nano-Preview | MoE | Q4_K_M |
-| Granite-4.0-H-Tiny | MoE | Q4_K_M |
-| Ternary-Bonsai-2-9B | Ternary | Q2_0 |
-| Ternary-Bonsai-2-4B | Ternary | Q2_0 |
-| Ternary-Bonsai-2-2B | Ternary | Q2_0 |
-
-- llama.cpp and Ollama use the GGUF quants above.
-- ExLlamaV3 uses mapped EXL3-4bpw packs; models without a compatible pack are skipped.
 
 ## Usage
 
